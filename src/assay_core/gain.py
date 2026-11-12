@@ -90,24 +90,36 @@ def information_gain(
     confidence: float = 0.95,
     n_boot: int = 1000,
     seed: int = 0,
+    day: str | None = None,
 ) -> Gain:
     """Compare a pooled range with a per-band range for each input, on late data.
 
     min_gain: smallest narrowing that counts (0.05 is 5% narrower). Design setting.
     tolerance: how far the hit rate of the narrower range may fall below the pooled
-    range's hit rate. Design setting."""
+    range's hit rate. Design setting.
+    day: column naming the independent case (for example the delivery date). Slots of
+    one day move together, so the interval resamples whole days and the early/late
+    cut falls between two days. None = every row is a case."""
     if not 0.0 < claimed < 1.0:
         raise ValueError(f"claimed must be between 0 and 1, got {claimed}")
     if not 0.0 < test_share < 1.0:
         raise ValueError(f"test_share must be between 0 and 1, got {test_share}")
     if not inputs:
         raise ValueError("give at least one input column")
-    absent = [c for c in [forecast, actual, *inputs] if c not in df.columns]
+    absent = [
+        c
+        for c in [forecast, actual, *inputs, *([day] if day else [])]
+        if c not in df.columns
+    ]
     if absent:
         raise ValueError(f"columns not in the table: {absent}")
     d = df.sort_values(sort_by, kind="stable") if sort_by else df
     d = d.dropna(subset=[forecast, actual]).reset_index(drop=True)
     cut = round(len(d) * (1 - test_share))
+    if day:
+        dv = d[day].to_numpy()
+        while 0 < cut < len(d) and dv[cut] == dv[cut - 1]:
+            cut += 1
     early, late = d.iloc[:cut], d.iloc[cut:]
     if len(early) < 2 * min_cases or len(late) < min_cases:
         raise ValueError(
@@ -142,8 +154,13 @@ def information_gain(
         hit = float(np.mean((t_err >= lo) & (t_err <= hi)))
         pooled_hit = float(np.mean((t_err >= lo0) & (t_err <= hi0)))
         rel = width / base_width - 1.0
-        idx = rng.integers(0, len(rel), size=(n_boot, len(rel)))
-        boot = rel[idx].mean(axis=1)
+        unit = (
+            pd.Series(rel).groupby(late[day].to_numpy()[l_ok]).mean().to_numpy()
+            if day
+            else rel
+        )
+        idx = rng.integers(0, len(unit), size=(n_boot, len(unit)))
+        boot = unit[idx].mean(axis=1)
         low_ci, high_ci = np.quantile(boot, [(1 - level) / 2, 1 - (1 - level) / 2])
         change = float(rel.mean())
         narrower = high_ci < 0 and change <= -min_gain

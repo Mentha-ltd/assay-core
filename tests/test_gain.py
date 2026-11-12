@@ -110,3 +110,30 @@ def test_same_seed_gives_same_answer():
     a = information_gain(data(), "f", "a", ["wind"], sort_by="t").table
     b = information_gain(data(), "f", "a", ["wind"], sort_by="t").table
     pd.testing.assert_frame_equal(a, b)
+
+
+def _days(n_days=80, slots=96, seed=3):
+    r = np.random.default_rng(seed)
+    sd = np.exp(r.normal(0, 1.0, n_days))
+    d = np.repeat(np.arange(n_days), slots)
+    err = r.normal(0, np.repeat(sd, slots))
+    noise = np.repeat(r.normal(size=n_days), slots)
+    return pd.DataFrame(
+        {"f": 0.0, "a": err, "x": noise, "d": d, "t": np.arange(len(d))}
+    )
+
+
+def test_day_resampling_widens_interval():
+    df = _days()
+    by_row = information_gain(df, "f", "a", ["x"], sort_by="t", claimed=0.8).table
+    by_day = information_gain(
+        df, "f", "a", ["x"], sort_by="t", claimed=0.8, day="d"
+    ).table
+    w_row = by_row.loc["x", "change_high"] - by_row.loc["x", "change_low"]
+    w_day = by_day.loc["x", "change_high"] - by_day.loc["x", "change_low"]
+    assert w_day > 3 * w_row
+
+
+def test_day_cut_falls_between_days():
+    g = information_gain(_days(), "f", "a", ["x"], sort_by="t", claimed=0.8, day="d")
+    assert g.fit_cases % 96 == 0
