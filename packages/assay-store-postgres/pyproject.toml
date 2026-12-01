@@ -1,0 +1,18 @@
+[project]
+name = "assay-store-postgres"
+version = "0.1.0"
+description = "Postgres store for the Assay record, plus signed checkpoints. For shadow mode and live use."
+requires-python = ">=3.12"
+dependencies = [
+    "assay-core",
+    "psycopg[binary]>=3.2",
+    "cryptography>=43",
+    "boto3>=1.34",
+]
+
+[tool.uv.sources]
+assay-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"

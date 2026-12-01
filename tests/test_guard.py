@@ -36,7 +36,9 @@ def test_crossed_rows_repaired():
     d.loc[5, ["q10", "q90"]] = d.loc[5, ["q90", "q10"]].to_numpy()
     c = check_submission(d)
     assert c.ok and "wrong order" in c.problems[0]
-    assert (c.fixed["q10"] <= c.fixed["q50"]).all() and (c.fixed["q50"] <= c.fixed["q90"]).all()
+    assert (c.fixed["q10"] <= c.fixed["q50"]).all() and (
+        c.fixed["q50"] <= c.fixed["q90"]
+    ).all()
 
 
 def test_zero_width_flagged():
@@ -49,7 +51,9 @@ def test_far_outside_history_flagged():
     hist = pd.Series(np.linspace(-100, 100, 50))
     d = day() * 1000
     assert any("far outside" in p for p in check_submission(d, history=hist).problems)
-    assert not any("far outside" in p for p in check_submission(day(), history=hist).problems)
+    assert not any(
+        "far outside" in p for p in check_submission(day(), history=hist).problems
+    )
 
 
 def test_fall_cost():

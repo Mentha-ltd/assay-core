@@ -61,4 +61,6 @@ def standing(
 
 def daily_value(rank: int, slice_euros: float) -> float:
     """Euros won on one day: rank 1 to 5 take their share of that day's slice."""
-    return slice_euros * DAILY_SHARES[rank - 1] if 1 <= rank <= len(DAILY_SHARES) else 0.0
+    return (
+        slice_euros * DAILY_SHARES[rank - 1] if 1 <= rank <= len(DAILY_SHARES) else 0.0
+    )

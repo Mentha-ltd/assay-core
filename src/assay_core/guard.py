@@ -44,12 +44,16 @@ def check_submission(
     x = df[list(cols)].astype(float)
     bad = ~np.isfinite(x.to_numpy())
     if bad.any():
-        problems.append(f"{int(bad.any(axis=1).sum())} rows have missing or infinite values")
+        problems.append(
+            f"{int(bad.any(axis=1).sum())} rows have missing or infinite values"
+        )
         return Check(False, problems, None)
     v = x.to_numpy()
     crossed = int((np.diff(v, axis=1) < 0).any(axis=1).sum())
     if crossed:
-        problems.append(f"{crossed} rows have quantiles in the wrong order (repaired by sorting)")
+        problems.append(
+            f"{crossed} rows have quantiles in the wrong order (repaired by sorting)"
+        )
     fixed = pd.DataFrame(np.sort(v, axis=1), index=df.index, columns=list(cols))
     flat = int((fixed[cols[2]] == fixed[cols[0]]).sum())
     if flat:
@@ -59,7 +63,9 @@ def check_submission(
         pad = margin * (hi - lo)
         out = int(((fixed < lo - pad) | (fixed > hi + pad)).any(axis=1).sum())
         if out:
-            problems.append(f"{out} rows are far outside the past range: check units and sign")
+            problems.append(
+                f"{out} rows are far outside the past range: check units and sign"
+            )
     ok = len(df) == slots
     return Check(ok, problems, fixed if ok else None)
 
@@ -87,7 +93,9 @@ def money_table(prizes: list[float], rank: int, width: int = 3) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def missed_days(prizes: list[float], rank: int, missed: int, allowance: int = 5) -> dict:
+def missed_days(
+    prizes: list[float], rank: int, missed: int, allowance: int = 5
+) -> dict:
     """Days left before the league cliff, and the euros of league prize lost if you cross it."""
     prize = float(prizes[rank - 1]) if 1 <= rank <= len(prizes) else 0.0
     return {
