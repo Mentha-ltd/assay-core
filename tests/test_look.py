@@ -71,7 +71,9 @@ def test_day_clustering_widens_interval():
     d = days()
     by_day = where_to_look(d, "a", "lo", "hi", "c", day="d").loc["all"]
     by_row = where_to_look(d, "a", "lo", "hi", "c").loc["all"]
-    assert by_day["hit_high"] - by_day["hit_low"] > 3 * (by_row["hit_high"] - by_row["hit_low"])
+    assert by_day["hit_high"] - by_day["hit_low"] > 3 * (
+        by_row["hit_high"] - by_row["hit_low"]
+    )
 
 
 def test_not_enough_days():

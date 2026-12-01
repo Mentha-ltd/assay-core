@@ -1,0 +1,15 @@
+[project]
+name = "assay"
+version = "0.1.0"
+description = "Assay command line and the thin Harbor bridge. Needs the network."
+requires-python = ">=3.12"
+dependencies = [
+    "assay-core",
+]
+
+[tool.uv.sources]
+assay-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
