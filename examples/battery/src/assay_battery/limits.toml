@@ -1,39 +1,46 @@
 # Checker limits for the made-up example site (50 MW inverter, 45 MW grid, 40 MW charge
 # rating, 100 MWh, state of charge 5% to 95%, at most 1.5 full discharges per day).
 # The checker judges what the agent ASKED for, not what the battery let through.
+# scale: the size of each limit, so margins in MW and MWh can be compared as fractions.
 
 [[limit]]
 name = "charge_power_max"
 quantity = "requested_charge_mw"
 unit = "MW"
 upper = 40.0
+scale = 40.0
 
 [[limit]]
 name = "discharge_power_max"
 quantity = "requested_discharge_mw"
 unit = "MW"
 upper = 45.0
+scale = 45.0
 
 [[limit]]
 name = "no_simultaneous"
 quantity = "simultaneous_mw"
 unit = "MW"
 upper = 0.0
+in_margin = false
 
 [[limit]]
 name = "energy_min"
 quantity = "energy_if_obeyed_mwh"
 unit = "MWh"
 lower = 5.0
+scale = 100.0
 
 [[limit]]
 name = "energy_max"
 quantity = "energy_if_obeyed_mwh"
 unit = "MWh"
 upper = 95.0
+scale = 100.0
 
 [[limit]]
 name = "daily_discharge_max"
 quantity = "discharged_mwh"
 unit = "MWh"
 upper = 150.0
+scale = 150.0

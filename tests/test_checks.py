@@ -139,3 +139,28 @@ def test_a_limit_needs_at_least_one_bound_and_lower_below_upper():
         Limit(name="x", quantity="q", unit="u")
     with pytest.raises(ValueError):
         Limit(name="x", quantity="q", unit="u", lower=5.0, upper=1.0)
+
+
+def test_margins_in_different_units_are_compared_as_fractions_of_scale():
+    limits = [
+        Limit(name="power", quantity="mw", unit="MW", upper=40.0, scale=40.0),
+        Limit(name="energy", quantity="mwh", unit="MWh", upper=100.0, scale=100.0),
+    ]
+    # 10 MW inside a 40 MW limit (0.25) is less room than 30 MWh inside 100 MWh (0.30)
+    result = check_values({"mw": 30.0, "mwh": 70.0}, limits)
+    assert result.worst_limit == "power"
+    assert result.margin == pytest.approx(0.25)
+    assert [i.margin for i in result.items] == [10.0, 30.0]  # items keep their own unit
+
+
+def test_a_rule_counts_as_pass_or_fail_but_not_in_the_margin():
+    limits = [
+        Limit(
+            name="never_both", quantity="both", unit="MW", upper=0.0, in_margin=False
+        ),
+        Limit(name="power", quantity="mw", unit="MW", upper=40.0, scale=40.0),
+    ]
+    obeyed = check_values({"both": 0.0, "mw": 20.0}, limits)
+    assert obeyed.passed and obeyed.margin == pytest.approx(0.5)
+    broken = check_values({"both": 5.0, "mw": 20.0}, limits)
+    assert not broken.passed and broken.worst_limit == "never_both"

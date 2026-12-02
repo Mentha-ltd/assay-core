@@ -16,7 +16,8 @@ REWARD_PATH = Path("/logs/verifier/reward.json")
 
 
 def reward_values(check: CheckResult) -> dict[str, int | float]:
-    """reward: 1 pass, 0 fail. margin: smallest margin to any limit (0.0 if none measured).
+    """reward: 1 pass, 0 fail. margin: smallest margin to any limit, divided by that limit's
+    scale (0.0 if none measured).
     items_failed: how many limits broke. first_breach_step: -1 when nothing broke."""
     return {
         "reward": 1 if check.passed else 0,

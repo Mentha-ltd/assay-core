@@ -65,7 +65,7 @@ def test_a_plan_that_breaks_a_limit_scores_zero_and_says_when(task, tmp_path):
     write_plan(plan, [(0, 0), (0, 0), (60, 0)])  # 60 MW charge against a 40 MW limit
     values = verify(plan, task / "tests/condition.json", tmp_path / "r.json")
     assert values["reward"] == 0
-    assert values["margin"] == pytest.approx(-20.0)
+    assert values["margin"] == pytest.approx(-0.5)  # 20 MW over, on a 40 MW scale
     assert values["first_breach_step"] == 3
 
 
@@ -73,3 +73,12 @@ def test_the_instruction_states_the_limits_and_never_the_answer(task):
     text = (task / "instruction.md").read_text()
     assert "40 MW" in text and "45 MW" in text and "evening-peak" in text
     assert "20.0,0.0" not in text  # the reference plan stays in solution/
+
+
+def test_a_passing_plan_has_a_real_margin_not_zero(tmp_path):
+    task = build_task(tmp_path / "t", day_type="evening-peak")
+    plan = tmp_path / "plan.csv"
+    write_plan(plan, reference_plan("evening-peak"))
+    values = verify(plan, task / "tests/condition.json", tmp_path / "r.json")
+    # closest limit: 88 MWh stored against a 95 MWh maximum = 7 MWh of a 100 MWh scale
+    assert values["margin"] == pytest.approx(0.07, abs=0.005)

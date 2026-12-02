@@ -6,6 +6,12 @@ level limit are all a Limit: a named quantity, a unit, and a lower and/or upper 
 Margin to a limit = how far the value is inside it, in the limit's own unit.
 Positive: inside. Zero: on the edge. Negative: broken, by that much.
 
+The overall margin of a check compares limits in different units (MW, MWh, %), so each
+item's margin is first divided by its limit's `scale` (the size that counts as "the whole
+limit", e.g. 40 MW for a 40 MW charge limit). With the default scale of 1 the overall margin
+stays in the limit's own unit. A rule such as "never charge and discharge together" has no
+useful distance: set in_margin = false, and it counts only as pass or fail.
+
 The kit returns TrialItem rows, so its output goes straight into the sealed record.
 """
 
@@ -17,7 +23,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from pydantic import BaseModel, ConfigDict, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from assay_core.record.trial import TrialItem
 
@@ -32,6 +38,10 @@ class Limit(BaseModel):
     unit: str
     lower: float | None = None
     upper: float | None = None
+    scale: float = Field(default=1.0, gt=0)  # overall margin = item margin / scale
+    in_margin: bool = (
+        True  # false for pass/fail rules that sit on their edge when obeyed
+    )
 
     @model_validator(mode="after")
     def _check(self) -> Limit:
@@ -68,18 +78,32 @@ class CheckResult:
 
 
 def _summarise(
-    items: list[TrialItem], first_breach_step: int | None = None
+    items: list[TrialItem],
+    limits: Sequence[Limit],
+    first_breach_step: int | None = None,
 ) -> CheckResult:
-    measured = [i for i in items if i.margin is not None]
-    worst = min(measured, key=lambda i: i.margin) if measured else None
+    by_name = {lim.name: lim for lim in limits}
+    scored = [
+        (i.margin / by_name[i.item_id].scale, i)
+        for i in items
+        if i.margin is not None and by_name[i.item_id].in_margin
+    ]
     unmeasured = [i.item_id for i in items if i.margin is None]
+    broken_rules = [
+        i.item_id for i in items if not i.passed and not by_name[i.item_id].in_margin
+    ]
+    if scored:
+        margin, worst_item = min(scored, key=lambda pair: pair[0])
+        worst = worst_item.item_id
+    else:
+        margin, worst = None, None
+    if (unmeasured or broken_rules) and (margin is None or margin >= 0):
+        worst = (unmeasured + broken_rules)[0]
     return CheckResult(
         items=items,
         passed=all(i.passed for i in items),
-        margin=None if worst is None else worst.margin,
-        worst_limit=(unmeasured[0] if unmeasured else None)
-        if worst is None
-        else worst.item_id,
+        margin=margin,
+        worst_limit=worst,
         first_breach_step=first_breach_step,
         notes=[f"{name}: quantity not measured" for name in unmeasured],
     )
@@ -95,7 +119,7 @@ def check_values(values: Mapping[str, float], limits: Sequence[Limit]) -> CheckR
             continue
         m = lim.margin(float(value))
         items.append(TrialItem(item_id=lim.name, passed=m >= 0, margin=m))
-    return _summarise(items)
+    return _summarise(items, limits)
 
 
 def check_series(
@@ -128,7 +152,7 @@ def check_series(
         )
         for lim in limits
     ]
-    return _summarise(items, first_breach)
+    return _summarise(items, limits, first_breach)
 
 
 def check_balance(
