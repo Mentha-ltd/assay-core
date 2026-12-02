@@ -64,6 +64,7 @@ class Trial(BaseModel):
     margin: float | None = None  # smallest margin to any limit; negative = limit broken
     severity: float | None = None
     first_unrecovered_step: int | None = None
+    cause: str | None = None  # e.g. "timeout", "runaway_output"; several joined by ";"
 
     tokens: int | None = Field(default=None, ge=0)
     seconds: float | None = Field(default=None, ge=0)

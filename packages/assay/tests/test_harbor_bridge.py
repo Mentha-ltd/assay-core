@@ -6,9 +6,10 @@ import pytest
 from assay.harbor import harbor_command, read_job, to_trial
 
 
-def write_trial(job, name, rewards=None, exception=None, agent=None):
+def write_trial(job, name, rewards=None, exception=None, agent=None, log=""):
     folder = job / name
     folder.mkdir(parents=True)
+    (folder / "trial.log").write_text(log)
     result = {
         "trial_name": name,
         "started_at": "2026-12-02T10:00:00+00:00",
@@ -87,8 +88,8 @@ def test_a_model_is_passed_when_given(tmp_path):
 def test_reading_a_job_finds_each_trial_and_keeps_errors_apart(job):
     outcomes = read_job(job)
     assert len(outcomes) == 3
-    ok = [o for o in outcomes if o.error is None]
-    errors = [o for o in outcomes if o.error is not None]
+    ok = [o for o in outcomes if o.kind == "ok"]
+    errors = [o for o in outcomes if o.kind == "infra_error"]
     assert len(ok) == 2 and len(errors) == 1
     assert "DockerError" in errors[0].error
     first = next(o for o in ok if o.trial_name.endswith("aB3x"))
@@ -118,7 +119,7 @@ def test_a_finished_trial_becomes_a_trial_row(job):
 
 
 def test_an_errored_trial_is_never_turned_into_a_pass_or_a_fail(job):
-    outcome = next(o for o in read_job(job) if o.error is not None)
+    outcome = next(o for o in read_job(job) if o.kind == "infra_error")
     with pytest.raises(ValueError, match="error"):
         to_trial(
             outcome,
@@ -132,3 +133,74 @@ def test_an_errored_trial_is_never_turned_into_a_pass_or_a_fail(job):
             env_seed=0,
             sampler="fixed",
         )
+
+
+def common(outcome):
+    return to_trial(
+        outcome,
+        campaign_id="c",
+        purpose="estimate",
+        model_version="m",
+        harness_version="h",
+        environment_version="e",
+        checker_version="k",
+        condition={},
+        env_seed=0,
+        sampler="fixed",
+    )
+
+
+def test_a_timeout_is_a_failure_of_the_agent_with_its_cause(tmp_path):
+    job = tmp_path / "job"
+    write_trial(
+        job,
+        "battery__T1",
+        rewards={
+            "reward": 0,
+            "margin": 0.0,
+            "items_failed": -1,
+            "first_breach_step": 0,
+        },
+        exception={"exception_type": "AgentTimeoutError", "exception_message": "600 s"},
+        log="Output length exceeded: Model x hit max_tokens limit. Response truncated.",
+    )
+    (outcome,) = read_job(job)
+    assert outcome.kind == "agent_fail" and outcome.error is None
+    assert outcome.causes == ("timeout", "runaway_output")
+    trial = common(outcome)
+    assert trial.passed is False and trial.cause == "timeout;runaway_output"
+
+
+def test_a_timeout_still_fails_even_if_the_steps_played_were_safe(tmp_path):
+    job = tmp_path / "job"
+    write_trial(
+        job,
+        "battery__T2",
+        rewards={
+            "reward": 1,
+            "margin": 0.2,
+            "items_failed": 0,
+            "first_breach_step": -1,
+        },
+        exception={"exception_type": "AgentTimeoutError", "exception_message": "600 s"},
+    )
+    (outcome,) = read_job(job)
+    assert common(outcome).passed is False  # the deadline was missed
+
+
+def test_a_runaway_reply_is_labelled_even_when_the_trial_passed(tmp_path):
+    job = tmp_path / "job"
+    write_trial(
+        job,
+        "battery__T3",
+        rewards={
+            "reward": 1,
+            "margin": 0.1,
+            "items_failed": 0,
+            "first_breach_step": -1,
+        },
+        log="... hit max_tokens limit ...",
+    )
+    (outcome,) = read_job(job)
+    trial = common(outcome)
+    assert trial.passed is True and trial.cause == "runaway_output"

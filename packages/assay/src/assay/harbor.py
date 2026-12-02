@@ -10,8 +10,18 @@ If Harbor stops fitting, only this module changes.
 Harbor facts used here (check them when the Harbor version changes; the version is pinned):
 - each trial writes <job>/<task>__<id>/result.json;
 - the checker's numbers sit in result["verifier_result"]["rewards"];
-- a crashed trial has result["exception_info"] set;
+- a trial that ended abnormally has result["exception_info"] set;
 - token and cost fields under result["agent_result"] depend on the agent, so they are optional.
+- each trial folder has a trial.log with Harbor's own messages.
+
+Three kinds of outcome:
+- ok: the agent finished and the checker scored it;
+- agent_fail: the agent's own behaviour ended the trial (for example it ran out of time).
+  This counts as a failure of the agent, never as missing data;
+- infra_error: the machinery broke (Docker, network, a missing reward). It says nothing about
+  the agent, so it is kept apart and never turned into a pass or a fail.
+
+Cause labels read from the trial ("timeout", "runaway_output") travel into the Trial row.
 """
 
 from __future__ import annotations
@@ -52,12 +62,21 @@ def run_harbor(**kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(harbor_command(**kwargs), check=True)
 
 
+# Harbor exceptions caused by the agent's own behaviour, and the cause label each gets.
+AGENT_FAILURES = {"AgentTimeoutError": "timeout"}
+
+# Lines in trial.log that reveal a cause, and the label each gets.
+LOG_CAUSES = {"hit max_tokens limit": "runaway_output"}
+
+
 @dataclass(frozen=True)
 class TrialOutcome:
     trial_name: str  # Harbor's folder name, task__id
     task_name: str
     rewards: dict[str, float] = field(default_factory=dict)
-    error: str | None = None  # set when the trial crashed: never a pass, never a fail
+    kind: str = "ok"  # ok | agent_fail | infra_error
+    causes: tuple[str, ...] = ()
+    error: str | None = None  # set for infra_error only: never a pass, never a fail
     seconds: float | None = None
     tokens: int | None = None
     cost_usd: float | None = None
@@ -72,18 +91,32 @@ def _seconds(result: Mapping) -> float | None:
     return (end - start).total_seconds()
 
 
+def _log_causes(folder: Path) -> list[str]:
+    log = folder / "trial.log"
+    if not log.exists():
+        return []
+    text = log.read_text(encoding="utf-8", errors="replace")
+    return [label for needle, label in LOG_CAUSES.items() if needle in text]
+
+
 def _read_one(path: Path) -> TrialOutcome:
     result = json.loads(path.read_text(encoding="utf-8"))
     name = path.parent.name
-    exc = result.get("exception_info")
-    error = None
-    if exc:
-        error = (
-            f"{exc.get('exception_type', 'Error')}: {exc.get('exception_message', '')}"
-        )
     verifier = result.get("verifier_result") or {}
     rewards = {k: float(v) for k, v in (verifier.get("rewards") or {}).items()}
-    if error is None and not rewards:
+    causes = _log_causes(path.parent)
+    kind, error = "ok", None
+    exc = result.get("exception_info")
+    if exc:
+        exc_type = exc.get("exception_type", "Error")
+        if exc_type in AGENT_FAILURES:
+            kind = "agent_fail"
+            causes.insert(0, AGENT_FAILURES[exc_type])
+        else:
+            kind = "infra_error"
+            error = f"{exc_type}: {exc.get('exception_message', '')}"
+    elif not rewards:
+        kind = "infra_error"
         error = "no reward: the checker did not write reward.json"
     agent = result.get("agent_result") or {}
     tokens = None
@@ -96,6 +129,8 @@ def _read_one(path: Path) -> TrialOutcome:
         trial_name=name,
         task_name=name.rsplit("__", 1)[0],
         rewards=rewards,
+        kind=kind,
+        causes=tuple(dict.fromkeys(causes)),
         error=error,
         seconds=_seconds(result),
         tokens=tokens,
@@ -127,10 +162,13 @@ def to_trial(
     proposal_id: str | None = None,
     weight: float = 1.0,
 ) -> Trial:
-    """One Trial row from one finished Harbor trial. A crashed trial is refused."""
-    if outcome.error is not None:
+    """One Trial row from one finished Harbor trial.
+
+    An agent failure (such as a timeout) is a failed trial, whatever the checker scored.
+    An infrastructure error is refused: it says nothing about the agent."""
+    if outcome.kind == "infra_error":
         raise ValueError(
-            f"trial {outcome.trial_name} ended in an error: {outcome.error}"
+            f"trial {outcome.trial_name} ended in an infrastructure error: {outcome.error}"
         )
     r = outcome.rewards
     step = r.get("first_breach_step")
@@ -148,9 +186,10 @@ def to_trial(
         sampler=sampler,
         proposal_id=proposal_id,
         weight=weight,
-        passed=r.get("reward", 0.0) >= 1.0,
+        passed=outcome.kind == "ok" and r.get("reward", 0.0) >= 1.0,
         margin=r.get("margin"),
         first_unrecovered_step=None if step is None or step < 0 else int(step),
+        cause=";".join(outcome.causes) or None,
         tokens=outcome.tokens,
         seconds=outcome.seconds,
         cost=outcome.cost_usd,

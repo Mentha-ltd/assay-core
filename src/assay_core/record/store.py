@@ -71,6 +71,7 @@ CREATE TABLE IF NOT EXISTS trials (
     margin                 DOUBLE,
     severity               DOUBLE,
     first_unrecovered_step INTEGER,
+    cause                  VARCHAR,
     tokens                 BIGINT,
     seconds                DOUBLE,
     cost                   DOUBLE,
