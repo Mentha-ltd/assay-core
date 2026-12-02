@@ -20,6 +20,7 @@ import duckdb
 from assay_core.record import chain
 from assay_core.record.models import Claim, Resolution
 from assay_core.record.scoring import check_pair
+from assay_core.record.trial import Trial, TrialItem
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS claims (
@@ -52,7 +53,55 @@ CREATE TABLE IF NOT EXISTS resolutions (
     truth_data_hash    VARCHAR NOT NULL,
     PRIMARY KEY (claim_id, resolution_version)
 );
+CREATE TABLE IF NOT EXISTS trials (
+    trial_id               VARCHAR PRIMARY KEY,
+    campaign_id            VARCHAR NOT NULL,
+    purpose                VARCHAR NOT NULL,
+    model_version          VARCHAR NOT NULL,
+    harness_version        VARCHAR NOT NULL,
+    environment_version    VARCHAR NOT NULL,
+    checker_version        VARCHAR NOT NULL,
+    condition              VARCHAR NOT NULL,
+    env_seed               BIGINT NOT NULL,
+    agent_seed             BIGINT,
+    sampler                VARCHAR NOT NULL,
+    proposal_id            VARCHAR,
+    weight                 DOUBLE NOT NULL,
+    passed                 BOOLEAN NOT NULL,
+    margin                 DOUBLE,
+    severity               DOUBLE,
+    first_unrecovered_step INTEGER,
+    tokens                 BIGINT,
+    seconds                DOUBLE,
+    cost                   DOUBLE,
+    currency               VARCHAR,
+    recorded_at            TIMESTAMP NOT NULL
+);
+CREATE TABLE IF NOT EXISTS trial_items (
+    trial_id VARCHAR NOT NULL REFERENCES trials (trial_id),
+    item_id  VARCHAR NOT NULL,
+    passed   BOOLEAN NOT NULL,
+    margin   DOUBLE,
+    PRIMARY KEY (trial_id, item_id)
+);
 """
+
+# Every kind of row the chain covers: table, how its chain key is made, how rows are ordered.
+# A new kind of record is added here, and verify() then checks it with no other change.
+KINDS = {
+    "claim": ("claims", lambda r: r["claim_id"], "claim_id"),
+    "resolution": (
+        "resolutions",
+        lambda r: chain.resolution_key(r["claim_id"], r["resolution_version"]),
+        "claim_id, resolution_version",
+    ),
+    "trial": ("trials", lambda r: r["trial_id"], "trial_id"),
+    "trial_item": (
+        "trial_items",
+        lambda r: chain.item_key(r["trial_id"], r["item_id"]),
+        "trial_id, item_id",
+    ),
+}
 
 TIME_FIELDS = ("as_of", "data_cutoff", "recorded_at", "target_start", "target_end")
 
@@ -168,6 +217,61 @@ class Ledger:
         q = "SELECT count(*) FROM resolutions WHERE claim_id = ?"
         return self.con.execute(q, [claim_id]).fetchone()[0]
 
+    # ---- trials -----------------------------------------------------------------------
+
+    def add_trial(
+        self, trial: Trial, items: tuple[TrialItem, ...] | list[TrialItem] = ()
+    ) -> None:
+        """Write a trial and its checked items together, each with its chain entry."""
+        row = trial.model_dump()
+        row["recorded_at"] = _to_db(row["recorded_at"])
+        row["condition"] = json.dumps(row["condition"], sort_keys=True)
+        self.con.begin()
+        try:
+            self._insert("trials", row)
+            self._chain("trial", trial.trial_id, row)
+            for item in items:
+                irow = {"trial_id": trial.trial_id, **item.model_dump()}
+                self._insert("trial_items", irow)
+                self._chain(
+                    "trial_item", chain.item_key(trial.trial_id, item.item_id), irow
+                )
+        except duckdb.ConstraintException as e:
+            self.con.rollback()
+            raise ValueError(
+                f"trial {trial.trial_id} already exists, or an item is repeated; "
+                "trials are written once"
+            ) from e
+        except Exception:
+            self.con.rollback()
+            raise
+        self.con.commit()
+
+    def get_trial(self, trial_id: str) -> Trial:
+        cur = self.con.execute("SELECT * FROM trials WHERE trial_id = ?", [trial_id])
+        names = [d[0] for d in cur.description]
+        found = cur.fetchone()
+        if found is None:
+            raise KeyError(f"no trial {trial_id}")
+        row = dict(zip(names, found, strict=True))
+        row["recorded_at"] = _from_db(row["recorded_at"])
+        row["condition"] = json.loads(row["condition"])
+        return Trial(**row)
+
+    def trial_items(self, trial_id: str) -> list[TrialItem]:
+        cur = self.con.execute(
+            "SELECT item_id, passed, margin FROM trial_items WHERE trial_id = ? ORDER BY item_id",
+            [trial_id],
+        )
+        return [TrialItem(item_id=i, passed=p, margin=m) for i, p, m in cur.fetchall()]
+
+    def _insert(self, table: str, row: dict) -> None:
+        cols = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        self.con.execute(
+            f"INSERT INTO {table} ({cols}) VALUES ({marks})", list(row.values())
+        )
+
     # ---- hash chain -------------------------------------------------------------------
 
     def head(self) -> str:
@@ -233,14 +337,11 @@ class Ledger:
         after it are fine (the ledger grows), but nothing up to it may have changed."""
         problems: list[str] = []
         stored = {
-            "claim": {r["claim_id"]: r for r in self._rows("claims", "claim_id")},
-            "resolution": {
-                chain.resolution_key(r["claim_id"], r["resolution_version"]): r
-                for r in self._rows("resolutions", "claim_id, resolution_version")
-            },
+            kind: {key(r): r for r in self._rows(table, order)}
+            for kind, (table, key, order) in KINDS.items()
         }
         entries = self._rows("chain", "seq")
-        prev, seen = chain.GENESIS, {"claim": set(), "resolution": set()}
+        prev, seen = chain.GENESIS, {kind: set() for kind in KINDS}
         for i, e in enumerate(entries):
             where = f"entry {e['seq']} ({e['kind']} {e['record_key']})"
             if e["seq"] != i:
@@ -252,6 +353,10 @@ class Ledger:
             )
             if e["entry_hash"] != expected:
                 problems.append(f"{where}: entry hash was changed")
+            if e["kind"] not in stored:
+                problems.append(f"{where}: unknown record kind")
+                prev = e["entry_hash"]
+                continue
             row = stored[e["kind"]].get(e["record_key"])
             if row is None:
                 problems.append(f"{where}: row is missing (deleted)")

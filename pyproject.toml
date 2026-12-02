@@ -1,7 +1,7 @@
 [project]
 name = "assay-core"
 version = "0.1.0"
-description = "Add your description here"
+description = "Assay core: evaluation harness for agents on physical assets. Sums only, no network."
 readme = "README.md"
 authors = [
     { name = "Andre Charles", email = "123273406+Andre3123@users.noreply.github.com" }
@@ -23,3 +23,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.4",
 ]
+
+[tool.uv.workspace]
+members = ["packages/*"]

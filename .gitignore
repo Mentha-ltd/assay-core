@@ -9,3 +9,6 @@ wheels/
 # Virtual environments
 .venv
 scratch/
+
+# Signing keys: never commit
+keys/
