@@ -22,7 +22,16 @@ build-backend = "uv_build"
 dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.4",
+    "assay-example-battery",
+    "assay",
 ]
 
+[tool.uv.sources]
+assay-example-battery = { workspace = true }
+assay = { workspace = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "examples", "packages"]
+
 [tool.uv.workspace]
-members = ["packages/*"]
+members = ["packages/*", "examples/*"]

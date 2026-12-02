@@ -14,6 +14,7 @@ resolution-markers = [
 members = [
     "assay",
     "assay-core",
+    "assay-example-battery",
     "assay-store-postgres",
 ]
 
@@ -50,6 +51,8 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "assay" },
+    { name = "assay-example-battery" },
     { name = "pytest" },
     { name = "ruff" },
 ]
@@ -64,9 +67,22 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "assay", editable = "packages/assay" },
+    { name = "assay-example-battery", editable = "examples/battery" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.4" },
 ]
+
+[[package]]
+name = "assay-example-battery"
+version = "0.1.0"
+source = { editable = "examples/battery" }
+dependencies = [
+    { name = "assay-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "assay-core", editable = "." }]
 
 [[package]]
 name = "assay-store-postgres"
