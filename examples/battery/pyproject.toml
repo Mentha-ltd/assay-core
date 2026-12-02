@@ -1,0 +1,18 @@
+[project]
+name = "assay-example-battery"
+version = "0.1.0"
+description = "Battery test bed for Assay: environment and checker built from Alessio's physics adapter, on a made-up site."
+requires-python = ">=3.12"
+dependencies = [
+    "assay-core",
+]
+
+[tool.uv.sources]
+assay-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "assay_battery"
