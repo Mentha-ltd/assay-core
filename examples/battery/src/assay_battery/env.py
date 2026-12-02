@@ -146,6 +146,11 @@ def _day_prices(day_type: str, rng: random.Random) -> list[float]:
     return [shapes[day_type](t) + rng.gauss(0.0, 5.0) for t in range(48)]
 
 
+def day_prices(day_type: str, seed: int) -> list[float]:
+    """The prices BatteryEnv uses for this day type and seed (GBP/MWh, 48 periods)."""
+    return _day_prices(day_type, random.Random(seed))
+
+
 def battery_limits() -> list[Limit]:
     """The checker's limits for the example site, read from limits.toml."""
     return load_limits(LIMITS_FILE)

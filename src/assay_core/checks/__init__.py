@@ -27,6 +27,10 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from assay_core.record.trial import TrialItem
 
+TOL = (
+    1e-9  # rounding slack, in the limit's unit: -1e-14 MWh is on the edge, not a breach
+)
+
 
 class Limit(BaseModel):
     """One physical limit, read from the case's config file."""
@@ -97,7 +101,7 @@ def _summarise(
         worst = worst_item.item_id
     else:
         margin, worst = None, None
-    if (unmeasured or broken_rules) and (margin is None or margin >= 0):
+    if (unmeasured or broken_rules) and (margin is None or margin >= -TOL):
         worst = (unmeasured + broken_rules)[0]
     return CheckResult(
         items=items,
@@ -118,7 +122,7 @@ def check_values(values: Mapping[str, float], limits: Sequence[Limit]) -> CheckR
             items.append(TrialItem(item_id=lim.name, passed=False, margin=None))
             continue
         m = lim.margin(float(value))
-        items.append(TrialItem(item_id=lim.name, passed=m >= 0, margin=m))
+        items.append(TrialItem(item_id=lim.name, passed=m >= -TOL, margin=m))
     return _summarise(items, limits)
 
 
@@ -147,7 +151,7 @@ def check_series(
     items = [
         TrialItem(
             item_id=lim.name,
-            passed=worst.get(lim.name) is not None and worst[lim.name] >= 0,
+            passed=worst.get(lim.name) is not None and worst[lim.name] >= -TOL,
             margin=worst.get(lim.name),
         )
         for lim in limits

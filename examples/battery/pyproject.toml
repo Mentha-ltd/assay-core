@@ -5,6 +5,8 @@ description = "Battery test bed for Assay: environment and checker built from Al
 requires-python = ">=3.12"
 dependencies = [
     "assay-core",
+    "highspy>=1.15",
+    "linopy>=0.9",
 ]
 
 [tool.uv.sources]
