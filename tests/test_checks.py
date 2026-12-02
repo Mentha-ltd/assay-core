@@ -164,3 +164,9 @@ def test_a_rule_counts_as_pass_or_fail_but_not_in_the_margin():
     assert obeyed.passed and obeyed.margin == pytest.approx(0.5)
     broken = check_values({"both": 5.0, "mw": 20.0}, limits)
     assert not broken.passed and broken.worst_limit == "never_both"
+
+
+def test_rounding_noise_on_the_edge_is_not_a_breach():
+    limits = [Limit(name="energy_min", quantity="mwh", unit="MWh", lower=5.0)]
+    assert check_values({"mwh": 5.0 - 6e-14}, limits).passed  # solver rounding
+    assert not check_values({"mwh": 5.0 - 1e-6}, limits).passed  # a real breach
