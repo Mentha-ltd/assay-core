@@ -1,4 +1,4 @@
-"""Hash chain: makes any later change to a claim or a resolution visible.
+"""Hash chain: makes any later change to a claim, resolution, trial or trial item visible.
 
 Every row written to the ledger also gets one entry in the `chain` table:
 
@@ -23,8 +23,8 @@ GENESIS = "0" * 64  # the "previous hash" of the first entry
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS chain (
     seq          INTEGER PRIMARY KEY,
-    kind         VARCHAR NOT NULL,  -- claim | resolution
-    record_key   VARCHAR NOT NULL,  -- claim_id, or claim_id#version for a resolution
+    kind         VARCHAR NOT NULL,  -- claim | resolution | trial | trial_item
+    record_key   VARCHAR NOT NULL,  -- claim_id, claim_id#version, trial_id, trial_id#item_id
     payload_hash VARCHAR NOT NULL,
     prev_hash    VARCHAR NOT NULL,
     entry_hash   VARCHAR NOT NULL,
@@ -52,6 +52,10 @@ def entry_hash(prev: str, kind: str, key: str, payload: str) -> str:
 
 def resolution_key(claim_id: str, version: int) -> str:
     return f"{claim_id}#{version}"
+
+
+def item_key(trial_id: str, item_id: str) -> str:
+    return f"{trial_id}#{item_id}"
 
 
 @dataclass
