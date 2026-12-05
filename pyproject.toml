@@ -24,11 +24,13 @@ dev = [
     "ruff>=0.17.4",
     "assay-example-battery",
     "assay",
+    "assay-store-postgres",
 ]
 
 [tool.uv.sources]
 assay-example-battery = { workspace = true }
 assay = { workspace = true }
+assay-store-postgres = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "examples", "packages"]
