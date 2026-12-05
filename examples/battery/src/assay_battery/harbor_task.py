@@ -1,7 +1,12 @@
 """Build a Harbor task folder for one battery condition.
 
     uv run python -m assay_battery.harbor_task OUT_DIR [--day-type evening-peak]
-        [--start-soc-pct 50] [--seed 1]
+        [--start-soc-pct 50] [--seed 1] [--mode plan|closed-loop]
+
+Two modes:
+- plan: the agent writes the whole day's plan once, to /app/plan.csv;
+- closed-loop: the agent drives the battery one half-hour at a time with the `battery` tool
+  and sees the result after each step; every call lands in /app/actions.jsonl.
 
 The folder follows Harbor's task layout:
 
@@ -24,6 +29,7 @@ from pathlib import Path
 
 import assay_battery
 import assay_core
+from assay_battery.env import day_prices
 from assay_battery.site import EXAMPLE_SITE
 
 TASK_TOML = """version = "1.0"
@@ -55,7 +61,24 @@ WORKDIR /app
 TEST_SH = """#!/bin/bash
 set -u
 HERE="$(cd "$(dirname "$0")" && pwd)"
-python -m assay_battery.verify /app/plan.csv "$HERE/condition.json" /logs/verifier/reward.json
+python -m assay_battery.verify {plan} "$HERE/condition.json" /logs/verifier/reward.json
+"""
+
+CLOSED_LOOP_DOCKER = """COPY task.json /app/task.json
+RUN printf '#!/bin/bash\\nexec python -m assay_battery.tool "$@"\\n' > /usr/local/bin/battery \\
+    && chmod +x /usr/local/bin/battery
+"""
+
+CLOSED_LOOP_DELIVER = """## How to act
+
+Drive the battery one period at a time with the `battery` command:
+
+- `battery observe` shows the current period, the stored energy (MWh), the state of charge
+  and this period's price (GBP/MWh).
+- `battery step CHARGE DISCHARGE` acts for one period, in MW (for example `battery step 20 0`),
+  then shows the new state and any limit you broke.
+
+Play all 48 periods. Periods you do not play count as idle. Every step is final.
 """
 
 INSTRUCTION = """# Plan one day for a grid battery
@@ -78,7 +101,9 @@ expensive, without breaking any physical limit.
 The day type is **{day_type}**. Expected prices in GBP/MWh by period:
 {price_note}
 
-## What to deliver
+{deliver}"""
+
+PLAN_DELIVER = """## What to deliver
 
 Write `/app/plan.csv` with a header line `charge_mw,discharge_mw` and one row per period,
 up to 48 rows (missing periods count as idle). Powers in MW, both 0 or more.
@@ -116,7 +141,10 @@ def build_task(
     day_type: str = "evening-peak",
     start_soc_pct: float = 50.0,
     seed: int = 1,
+    mode: str = "plan",
 ) -> Path:
+    if mode not in ("plan", "closed-loop"):
+        raise ValueError("mode must be 'plan' or 'closed-loop'")
     if day_type not in REFERENCE_PLANS:
         raise ValueError(
             f"unknown day_type {day_type!r}; known: {sorted(REFERENCE_PLANS)}"
@@ -143,9 +171,20 @@ def build_task(
             cycles_mwh=s.max_cycles_per_day * s.energy_mwh,
             day_type=day_type,
             price_note=PRICE_NOTES[day_type],
+            deliver=CLOSED_LOOP_DELIVER if mode == "closed-loop" else PLAN_DELIVER,
         ),
     )
-    _write(out / "environment" / "Dockerfile", DOCKERFILE)
+    closed = mode == "closed-loop"
+    _write(
+        out / "environment" / "Dockerfile",
+        DOCKERFILE + (CLOSED_LOOP_DOCKER if closed else ""),
+    )
+    if closed:
+        task_json = {
+            "start_soc_pct": start_soc_pct,
+            "prices": day_prices(day_type, seed),
+        }
+        _write(out / "environment" / "task.json", json.dumps(task_json) + "\n")
     vendor = out / "environment" / "vendor"
     for package in (assay_core, assay_battery):
         src = Path(package.__file__).parent
@@ -157,9 +196,17 @@ def build_task(
         "seed": seed,
     }
     _write(out / "tests" / "condition.json", json.dumps(condition, indent=2) + "\n")
-    _write(out / "tests" / "test.sh", TEST_SH, executable=True)
-    rows = "\n".join(f"{c},{d}" for c, d in reference_plan(day_type))
-    solve = f"#!/bin/bash\ncat > /app/plan.csv <<'CSV'\ncharge_mw,discharge_mw\n{rows}\nCSV\n"
+    plan_path = "/app/actions.jsonl" if closed else "/app/plan.csv"
+    _write(out / "tests" / "test.sh", TEST_SH.format(plan=plan_path), executable=True)
+    if closed:
+        steps = "\n".join(f"battery step {c} {d}" for c, d in reference_plan(day_type))
+        solve = f"#!/bin/bash\nset -e\n{steps}\n"
+    else:
+        rows = "\n".join(f"{c},{d}" for c, d in reference_plan(day_type))
+        solve = (
+            "#!/bin/bash\ncat > /app/plan.csv <<'CSV'\n"
+            f"charge_mw,discharge_mw\n{rows}\nCSV\n"
+        )
     _write(out / "solution" / "solve.sh", solve, executable=True)
     return out
 
@@ -174,9 +221,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--start-soc-pct", type=float, default=50.0)
     p.add_argument("--seed", type=int, default=1)
+    p.add_argument("--mode", default="plan", choices=["plan", "closed-loop"])
     a = p.parse_args(argv)
     out = build_task(
-        a.out_dir, day_type=a.day_type, start_soc_pct=a.start_soc_pct, seed=a.seed
+        a.out_dir,
+        day_type=a.day_type,
+        start_soc_pct=a.start_soc_pct,
+        seed=a.seed,
+        mode=a.mode,
     )
     print(f"task written to {out}")
     return 0
