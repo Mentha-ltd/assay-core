@@ -1,24 +1,24 @@
 from datetime import UTC, datetime
 
 import pytest
-from test_ledger_models import pillswood_claim
+from test_ledger_models import example_claim
 
 from assay_core.record.models import Claim
 from assay_core.record.store import Ledger
 
-CLAIM_ID = "pillswood-rev-2025-01-08-001"
+CLAIM_ID = "example-rev-2025-01-08-001"
 
 
 @pytest.fixture
 def ledger():
     led = Ledger()  # in memory
-    led.add_claim(Claim(**pillswood_claim()))
+    led.add_claim(Claim(**example_claim()))
     yield led
     led.close()
 
 
 def test_claim_survives_a_restart_unchanged(tmp_path):
-    original = Claim(**pillswood_claim())
+    original = Claim(**example_claim())
     path = tmp_path / "ledger.duckdb"
     led = Ledger(path)
     led.add_claim(original)
@@ -33,7 +33,7 @@ def test_claim_survives_a_restart_unchanged(tmp_path):
 
 def test_a_claim_id_can_only_be_written_once(ledger):
     with pytest.raises(ValueError, match="written once"):
-        ledger.add_claim(Claim(**pillswood_claim(point=9000)))
+        ledger.add_claim(Claim(**example_claim(point=9000)))
 
 
 def test_resolving_twice_from_the_same_data_adds_one_row(ledger):
@@ -64,7 +64,7 @@ def test_cannot_resolve_an_unknown_claim(ledger):
 def test_cannot_resolve_before_the_target_period_ends():
     led = Ledger()
     future = Claim(
-        **pillswood_claim(
+        **example_claim(
             claim_id="future-claim",
             as_of=datetime(2099, 1, 1, tzinfo=UTC),
             data_cutoff=datetime(2099, 1, 1, tzinfo=UTC),

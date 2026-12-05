@@ -3,6 +3,19 @@ on: [push, pull_request]
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:  # so the Postgres store tests run here too, not only on a laptop
+        image: postgres:16
+        env:
+          POSTGRES_USER: assay
+          POSTGRES_PASSWORD: assay
+          POSTGRES_DB: assay_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U assay" --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      ASSAY_PG_DSN: "host=localhost user=assay password=assay dbname=assay_test"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7

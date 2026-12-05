@@ -2,7 +2,7 @@
 
 import pytest
 from pydantic import ValidationError
-from test_ledger_models import pillswood_claim
+from test_ledger_models import example_claim
 
 from assay_core.record.models import Claim
 from assay_core.record.store import Ledger
@@ -81,7 +81,7 @@ def test_deleting_a_trial_is_caught(ledger):
 
 
 def test_claims_and_trials_share_one_chain(ledger):
-    ledger.add_claim(Claim(**pillswood_claim()))
+    ledger.add_claim(Claim(**example_claim()))
     ledger.add_trial(a_trial(), ITEMS)
     report = ledger.verify()
     assert report.ok, report.problems
