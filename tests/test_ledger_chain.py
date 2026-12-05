@@ -1,18 +1,18 @@
 import pytest
-from test_ledger_models import pillswood_claim
+from test_ledger_models import example_claim
 
 from assay_core.record.chain import GENESIS
 from assay_core.record.models import Claim
 from assay_core.record.store import Ledger
 from assay_core.record.verify_cli import main as verify_main
 
-CLAIM_ID = "pillswood-rev-2025-01-08-001"
+CLAIM_ID = "example-rev-2025-01-08-001"
 
 
 @pytest.fixture
 def ledger(tmp_path):
     led = Ledger(tmp_path / "ledger.duckdb")
-    led.add_claim(Claim(**pillswood_claim()))
+    led.add_claim(Claim(**example_claim()))
     led.resolve(CLAIM_ID, 5000.0, truth_data_hash="abc")
     yield led
     led.close()
@@ -63,7 +63,7 @@ def test_rewriting_the_chain_breaks_the_published_head(ledger):
 
 def test_growth_after_publishing_is_fine(ledger):
     published = ledger.head()
-    ledger.add_claim(Claim(**pillswood_claim(claim_id="pillswood-rev-2025-01-09-001")))
+    ledger.add_claim(Claim(**example_claim(claim_id="example-rev-2025-01-09-001")))
     report = ledger.verify(expected_head=published)
     assert report.ok and report.head != published
 
@@ -79,7 +79,7 @@ def test_an_old_ledger_is_chained_once_and_marked(tmp_path, ledger):
 
 def test_a_refused_duplicate_leaves_no_chain_entry(ledger):
     with pytest.raises(ValueError, match="written once"):
-        ledger.add_claim(Claim(**pillswood_claim()))
+        ledger.add_claim(Claim(**example_claim()))
     assert ledger.verify().entries == 2
 
 

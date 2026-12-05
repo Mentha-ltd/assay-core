@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pandas as pd
 
+from assay_core.coverage import wilson_interval
+
 if TYPE_CHECKING:
     from assay_core.front import Report
 
@@ -31,14 +33,10 @@ MISSING = "missing"
 
 
 def _wilson(k: int, n: int, z: float) -> tuple[float, float]:
-    """Wilson score interval for a share k / n (Brown, Cai and DasGupta, 2001)."""
+    """Wilson range for k / n; nan when there are no cases. One formula: coverage.py."""
     if n == 0:
         return math.nan, math.nan
-    p = k / n
-    denom = 1 + z * z / n
-    centre = (p + z * z / (2 * n)) / denom
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return max(0.0, centre - half), min(1.0, centre + half)
+    return wilson_interval(k, n, z)
 
 
 def _verdict(k: int, n: int, expected: float, z: float, min_cases: int) -> str:
