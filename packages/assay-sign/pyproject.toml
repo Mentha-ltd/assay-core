@@ -1,0 +1,19 @@
+[project]
+name = "assay-sign"
+version = "0.1.0"
+description = "Signed checkpoints of an Assay record: anyone with the public key can check nothing was rewritten."
+requires-python = ">=3.12"
+dependencies = [
+    "assay-core",
+    "cryptography>=43",
+]
+
+[project.optional-dependencies]
+s3 = ["boto3>=1.34"]
+
+[tool.uv.sources]
+assay-core = { workspace = true }
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
