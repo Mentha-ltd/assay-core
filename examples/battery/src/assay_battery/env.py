@@ -166,13 +166,21 @@ class BatteryEnv:
     balance_quantity = "energy_mwh"
     balance_tolerance = 1e-6
 
-    def __init__(self, site: Site = EXAMPLE_SITE) -> None:
+    def __init__(
+        self, site: Site = EXAMPLE_SITE, prices: Sequence[float] | None = None
+    ) -> None:
+        """prices: give the day's prices directly (the in-container tool does this, so it
+        never needs the seed); otherwise they come from day_type and the seed."""
         self.site = site
         self.lim = effective_limits(site)
+        self._fixed_prices = None if prices is None else [float(p) for p in prices]
 
     def reset(self, *, seed: int, options: Mapping[str, ConditionValue]):
         rng = random.Random(seed)
-        self._prices = _day_prices(str(options.get("day_type", "flat")), rng)
+        if self._fixed_prices is not None:
+            self._prices = list(self._fixed_prices)
+        else:
+            self._prices = _day_prices(str(options.get("day_type", "flat")), rng)
         self._t = 0
         self._energy = (
             float(options.get("start_soc_pct", 50.0)) / 100 * self.site.energy_mwh
