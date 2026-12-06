@@ -9,11 +9,13 @@ A Trial holds what Assay needs later:
 - with which seeds, so a trial can be paired with another trial on the same disturbance;
 - why it ran (search, confirm or estimate: only confirm and estimate trials feed rates);
 - what happened (passed or not, smallest margin to a limit, severity);
-- what it cost (tokens, seconds, money with its currency).
+- what it cost (tokens, seconds, money with its currency);
+- the SHA-256 of every input and output it used (hashes), so it can be reproduced later.
 """
 
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -27,6 +29,9 @@ from pydantic import (
     StrictStr,
     model_validator,
 )
+
+HASH_NAME = r"^[a-z][a-z0-9_]*$"
+SHA256 = r"^[0-9a-f]{64}$"
 
 ConditionValue = (
     StrictFloat | StrictInt | StrictStr
@@ -73,12 +78,22 @@ class Trial(BaseModel):
         default=None, pattern=r"^[A-Z]{3}$"
     )  # e.g. GBP, EUR, USD
 
+    # name -> SHA-256 hex, e.g. {"study": ..., "data": ..., "answer": ..., "reference": ...}
+    hashes: dict[str, str] = Field(default_factory=dict)
+
     recorded_at: AwareDatetime = Field(default_factory=_now)
 
     @model_validator(mode="after")
     def _check(self) -> Trial:
         if self.cost is not None and self.currency is None:
             raise ValueError("cost needs a currency code, e.g. GBP")
+        for name, value in self.hashes.items():
+            if not re.fullmatch(HASH_NAME, name):
+                raise ValueError(
+                    f"hash name {name!r}: use lower-case letters, digits, _"
+                )
+            if not re.fullmatch(SHA256, value):
+                raise ValueError(f"hash {name!r} is not a 64-character SHA-256 hex")
         if self.sampler == "importance" and self.proposal_id is None:
             raise ValueError("an importance-sampled trial needs its proposal_id")
         return self

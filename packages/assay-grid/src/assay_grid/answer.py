@@ -19,7 +19,14 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    field_validator,
+    model_validator,
+)
 
 PHASE_LETTERS = "ABCN"
 
@@ -88,6 +95,10 @@ class Outage(BaseModel):
 
     branches: frozenset[BranchKey] = Field(min_length=1)
 
+    @field_serializer("branches")
+    def _sorted(self, branches: frozenset[BranchKey]) -> list[BranchKey]:
+        return sorted(branches, key=str)  # same JSON, so same hash, on every run
+
     def __str__(self) -> str:
         return " + ".join(sorted(str(b) for b in self.branches))
 
@@ -128,6 +139,10 @@ class StudyAnswer(BaseModel):
     extensions: dict[str, Any] = Field(
         default_factory=dict
     )  # Assay-only data, e.g. a portfolio
+
+    @field_serializer("unknown_outages")
+    def _sorted_outages(self, outages: frozenset[Outage]) -> list[Outage]:
+        return sorted(outages, key=str)
 
     @model_validator(mode="after")
     def _each_constraint_once(self) -> StudyAnswer:

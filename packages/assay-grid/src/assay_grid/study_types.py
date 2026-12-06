@@ -12,7 +12,7 @@ study) is added with register_study_type(); nothing else in the core changes.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 from assay_grid.capabilities import check_capabilities
 
@@ -28,6 +28,10 @@ class StudyType(BaseModel):
     @classmethod
     def _known(cls, value: object) -> frozenset[str]:
         return check_capabilities(set(value))  # type: ignore[arg-type]
+
+    @field_serializer("needs")
+    def _sorted(self, value: frozenset[str]) -> list[str]:
+        return sorted(value)
 
 
 _REGISTRY: dict[str, StudyType] = {}

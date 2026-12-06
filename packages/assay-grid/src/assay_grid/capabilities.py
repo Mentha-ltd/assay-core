@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_validator
 
 CAPABILITIES: frozenset[str] = frozenset(
     {
@@ -58,6 +58,10 @@ class ReferenceInfo(BaseModel):
     @classmethod
     def _known(cls, value: object) -> frozenset[str]:
         return check_capabilities(set(value))  # type: ignore[arg-type]
+
+    @field_serializer("capabilities")
+    def _sorted(self, value: frozenset[str]) -> list[str]:
+        return sorted(value)
 
     def missing_for(self, needs: frozenset[str]) -> frozenset[str]:
         """Capabilities a study needs that this reference lacks. Empty means it can run."""
