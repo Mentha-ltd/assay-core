@@ -6,9 +6,13 @@ from PSS/E, PowerWorld, PowerFactory, Excel or a script.
 
 Lines are identified by what they physically are (two bus numbers and a circuit),
 never by one tool's text ID, so results from different tools can be compared.
+
+Step 12b-1: ready for distribution. A line key can carry its phases, study types are
+plugins, and each reference tool declares what it can do and what one run costs.
 """
 
 from assay_grid.answer import BranchKey, Constraint, Outage, StudyAnswer, SystemInfo
+from assay_grid.capabilities import CAPABILITIES, ReferenceInfo, check_capabilities
 from assay_grid.loaders import (
     AnswerFileError,
     from_csv,
@@ -16,17 +20,30 @@ from assay_grid.loaders import (
     ieee_style_key,
 )
 from assay_grid.study import Study, load_study
+from assay_grid.study_types import (
+    StudyType,
+    get_study_type,
+    register_study_type,
+    study_type_names,
+)
 
 __all__ = [
+    "CAPABILITIES",
     "AnswerFileError",
     "BranchKey",
     "Constraint",
     "Outage",
+    "ReferenceInfo",
     "Study",
     "StudyAnswer",
+    "StudyType",
     "SystemInfo",
+    "check_capabilities",
     "from_csv",
     "from_powsybl_json",
+    "get_study_type",
     "ieee_style_key",
     "load_study",
+    "register_study_type",
+    "study_type_names",
 ]

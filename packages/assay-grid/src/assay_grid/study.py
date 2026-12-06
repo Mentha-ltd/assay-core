@@ -38,7 +38,16 @@ import tomllib
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from assay_grid.study_types import get_study_type
 
 
 class _Strict(BaseModel):
@@ -99,11 +108,17 @@ class AnswerSource(_Strict):
 class Study(_Strict):
     study_id: str = Field(min_length=1)
     case: str = Field(min_length=1)
-    study_type: Literal["dc_n1_thermal"]
+    study_type: str  # a registered study type, see study_types.py
     change: Change
     rules: Rules = Field(default_factory=Rules)
     tolerances: Tolerances = Field(default_factory=Tolerances)
     answer: AnswerSource | None = None
+
+    @field_validator("study_type")
+    @classmethod
+    def _registered(cls, value: str) -> str:
+        get_study_type(value)  # raises with the list of known types
+        return value
 
 
 def load_study(path: Path) -> Study:
