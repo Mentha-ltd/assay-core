@@ -108,3 +108,68 @@ def test_weight_must_be_positive_and_purpose_known():
         a_trial(weight=0)
     with pytest.raises(ValidationError):
         a_trial(purpose="guess")
+
+
+# --- step 12b-4: hashes of every input and output --------------------------------------
+
+H = "a" * 64
+
+
+def test_hashes_are_stored_sealed_and_read_back(ledger):
+    trial = a_trial(hashes={"study": H, "data": "b" * 64})
+    ledger.add_trial(trial, ITEMS)
+    assert ledger.get_trial(trial.trial_id).hashes == {"study": H, "data": "b" * 64}
+    assert ledger.verify().ok
+
+
+def test_a_changed_hash_is_detected(ledger):
+    ledger.add_trial(a_trial(hashes={"data": H}))
+    ledger.con.execute(
+        'UPDATE trials SET hashes = \'{"data": "' + "c" * 64 + "\"}' "
+        "WHERE trial_id = 'camp1-0001'"
+    )
+    assert not ledger.verify().ok
+
+
+@pytest.mark.parametrize(
+    "bad", [{"Data": H}, {"data": "abc"}, {"data": "A" * 64}, {"": H}]
+)
+def test_bad_hashes_refused(bad):
+    with pytest.raises(ValidationError):
+        a_trial(hashes=bad)
+
+
+def test_trial_without_hashes_is_chained_as_before(ledger):
+    """Chains written before the hashes column existed must still verify."""
+    from assay_core.record import chain
+
+    ledger.add_trial(a_trial())
+    row = ledger.con.execute("SELECT * FROM trials").fetchone()
+    names = [d[0] for d in ledger.con.description]
+    old_style = {k: v for k, v in zip(names, row, strict=True) if k != "hashes"}
+    stored = ledger.con.execute(
+        "SELECT payload_hash FROM chain WHERE kind = 'trial'"
+    ).fetchone()[0]
+    assert chain.payload_hash(old_style) == stored
+
+
+def test_old_ledger_file_gets_the_column(tmp_path):
+    import duckdb
+
+    from assay_core.record import store
+
+    path = tmp_path / "old.duckdb"
+    old_schema = store.SCHEMA.replace(
+        "recorded_at            TIMESTAMP NOT NULL,\n"
+        "    hashes                 VARCHAR NOT NULL DEFAULT '{}'",
+        "recorded_at            TIMESTAMP NOT NULL",
+    )
+    assert "hashes" not in old_schema
+    con = duckdb.connect(str(path))
+    con.execute(old_schema)  # a ledger file made before this step
+    con.close()
+    led = Ledger(path)  # opening it adds the column
+    led.add_trial(a_trial())
+    assert led.get_trial("camp1-0001").hashes == {}
+    assert led.verify().ok
+    led.close()

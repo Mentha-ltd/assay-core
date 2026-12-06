@@ -76,7 +76,8 @@ CREATE TABLE IF NOT EXISTS trials (
     seconds                DOUBLE,
     cost                   DOUBLE,
     currency               VARCHAR,
-    recorded_at            TIMESTAMP NOT NULL
+    recorded_at            TIMESTAMP NOT NULL,
+    hashes                 VARCHAR NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS trial_items (
     trial_id VARCHAR NOT NULL REFERENCES trials (trial_id),
@@ -104,6 +105,20 @@ KINDS = {
     ),
 }
 
+# Ledgers made before trials had hashes: add the column.
+MIGRATIONS = (
+    "ALTER TABLE trials ADD COLUMN IF NOT EXISTS hashes VARCHAR DEFAULT '{}'",
+)
+
+
+def _chained(kind: str, row: dict) -> dict:
+    """The row as hashed into the chain. A trial with no hashes is hashed without the
+    column, exactly as before the column existed, so older chains still verify."""
+    if kind == "trial" and row.get("hashes") == "{}":
+        return {k: v for k, v in row.items() if k != "hashes"}
+    return row
+
+
 TIME_FIELDS = ("as_of", "data_cutoff", "recorded_at", "target_start", "target_end")
 
 
@@ -119,6 +134,8 @@ class Ledger:
     def __init__(self, path: str | Path = ":memory:") -> None:
         self.con = duckdb.connect(str(path))
         self.con.execute(SCHEMA)
+        for sql in MIGRATIONS:
+            self.con.execute(sql)
         self.con.execute(chain.SCHEMA)
         self._backfill_once()
 
@@ -227,10 +244,11 @@ class Ledger:
         row = trial.model_dump()
         row["recorded_at"] = _to_db(row["recorded_at"])
         row["condition"] = json.dumps(row["condition"], sort_keys=True)
+        row["hashes"] = json.dumps(row["hashes"], sort_keys=True)
         self.con.begin()
         try:
             self._insert("trials", row)
-            self._chain("trial", trial.trial_id, row)
+            self._chain("trial", trial.trial_id, _chained("trial", row))
             for item in items:
                 irow = {"trial_id": trial.trial_id, **item.model_dump()}
                 self._insert("trial_items", irow)
@@ -257,6 +275,7 @@ class Ledger:
         row = dict(zip(names, found, strict=True))
         row["recorded_at"] = _from_db(row["recorded_at"])
         row["condition"] = json.loads(row["condition"])
+        row["hashes"] = json.loads(row["hashes"])
         return Trial(**row)
 
     def trial_items(self, trial_id: str) -> list[TrialItem]:
@@ -338,7 +357,7 @@ class Ledger:
         after it are fine (the ledger grows), but nothing up to it may have changed."""
         problems: list[str] = []
         stored = {
-            kind: {key(r): r for r in self._rows(table, order)}
+            kind: {key(r): _chained(kind, r) for r in self._rows(table, order)}
             for kind, (table, key, order) in KINDS.items()
         }
         entries = self._rows("chain", "seq")

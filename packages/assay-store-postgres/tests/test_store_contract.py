@@ -117,3 +117,20 @@ def test_a_published_head_still_verifies_as_the_record_grows(store):
     assert store.head() != published
     assert store.verify(expected_head=published).ok
     assert not store.verify(expected_head="f" * 64).ok
+
+
+def test_trial_hashes_are_read_back_and_sealed(store):
+    hashes = {"study": "a" * 64, "data": "b" * 64}
+    store.add_trial(example_trial(hashes=hashes), ITEMS)
+    assert store.get_trial("camp1-0001").hashes == hashes
+    assert store.verify().ok
+    tamper(
+        store,
+        'UPDATE trials SET hashes = \'{"data": "' + "c" * 64 + "\"}' "
+        "WHERE trial_id = 'camp1-0001'",
+        "trial",
+        "camp1-0001",
+        "hashes",
+        {"data": "c" * 64},
+    )
+    assert not store.verify().ok
