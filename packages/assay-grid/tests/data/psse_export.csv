@@ -1,0 +1,3 @@
+Contingency,Outage From,Outage To,Outage Ckt,Branch From,Branch To,Branch Ckt,% Loading
+SINGLE 59-61(1),61,59,1,59,60,1,112.4
+SINGLE T8-5(1),8,5,1,4,5,1,115.0

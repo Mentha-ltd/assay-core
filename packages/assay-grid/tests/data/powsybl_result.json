@@ -1,0 +1,41 @@
+{
+  "version": "1.10",
+  "preContingencyResult": {
+    "status": "CONVERGED",
+    "limitViolationsResult": {"limitViolations": [], "actionsTaken": []}
+  },
+  "postContingencyResults": [
+    {
+      "contingency": {"id": "c-59-61", "elements": [{"id": "L59-61-1", "type": "LINE"}]},
+      "status": "CONVERGED",
+      "limitViolationsResult": {
+        "limitViolations": [
+          {"subjectId": "L59-60-1", "operationalLimitsGroupId": "DEFAULT", "limitType": "CURRENT",
+           "limitName": "permanent", "limit": 500.0, "limitScaling": 1.0, "value": 560.0, "side": "ONE"},
+          {"subjectId": "L59-60-1", "operationalLimitsGroupId": "DEFAULT", "limitType": "CURRENT",
+           "limitName": "permanent", "limit": 500.0, "limitScaling": 1.0, "value": 562.0, "side": "TWO"},
+          {"subjectId": "VL59", "operationalLimitsGroupId": "DEFAULT", "limitType": "HIGH_VOLTAGE",
+           "limitName": "", "limit": 145.0, "limitScaling": 1.0, "value": 147.0}
+        ],
+        "actionsTaken": []
+      }
+    },
+    {
+      "contingency": {"id": "c-t8-5", "elements": [{"id": "T8-5-1", "type": "TWO_WINDINGS_TRANSFORMER"}]},
+      "status": "CONVERGED",
+      "limitViolationsResult": {
+        "limitViolations": [
+          {"subjectId": "L4-5-1", "operationalLimitsGroupId": "DEFAULT", "limitType": "ACTIVE_POWER",
+           "limitName": "permanent", "limit": 200.0, "limitScaling": 1.0, "value": -230.0, "side": "ONE"}
+        ],
+        "actionsTaken": []
+      }
+    },
+    {
+      "contingency": {"id": "c-quiet", "elements": [{"id": "L1-2-1", "type": "LINE"}]},
+      "status": "CONVERGED",
+      "limitViolationsResult": {"limitViolations": [], "actionsTaken": []}
+    }
+  ],
+  "operatorStrategyResults": []
+}

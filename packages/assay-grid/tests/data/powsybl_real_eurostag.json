@@ -1,0 +1,107 @@
+{
+ "version": "1.10",
+ "preContingencyResult": {
+  "status": "CONVERGED",
+  "limitViolationsResult": {
+   "limitViolations": [],
+   "actionsTaken": []
+  },
+  "networkResult": {
+   "branchResults": [],
+   "busResults": [],
+   "threeWindingsTransformerResults": []
+  },
+  "distributedActivePower": -608.4389692831753
+ },
+ "postContingencyResults": [
+  {
+   "contingency": {
+    "id": "c1",
+    "elements": [
+     {
+      "id": "NHV1_NHV2_1",
+      "type": "LINE"
+     }
+    ]
+   },
+   "status": "CONVERGED",
+   "limitViolationsResult": {
+    "limitViolations": [
+     {
+      "subjectId": "NHV1_NHV2_2",
+      "operationalLimitsGroupId": "DEFAULT",
+      "limitType": "CURRENT",
+      "limitName": "permanent",
+      "limit": 500.0,
+      "limitScaling": 1.0,
+      "value": 1047.8257692377492,
+      "side": "TWO"
+     },
+     {
+      "subjectId": "VLHV1",
+      "violationLocation": {
+       "type": "BUS_BREAKER",
+       "busIds": [
+        "NHV1"
+       ]
+      },
+      "limitType": "LOW_VOLTAGE",
+      "limit": 400.0,
+      "limitScaling": 1.0,
+      "value": 398.2647246496103
+     }
+    ],
+    "actionsTaken": []
+   },
+   "networkResult": {
+    "branchResults": [],
+    "busResults": [],
+    "threeWindingsTransformerResults": []
+   },
+   "connectivityResult": {
+    "createdSynchronousComponentCount": 0,
+    "createdConnectedComponentCount": 0,
+    "disconnectedLoadActivePower": 0.0,
+    "disconnectedGenerationActivePower": 0.0,
+    "disconnectedElements": [
+     "NHV1_NHV2_1"
+    ]
+   },
+   "distributedActivePower": 5.802308970041636
+  },
+  {
+   "contingency": {
+    "id": "c2",
+    "elements": [
+     {
+      "id": "NGEN_NHV1",
+      "type": "TWO_WINDINGS_TRANSFORMER"
+     }
+    ]
+   },
+   "status": "SOLVER_FAILED",
+   "limitViolationsResult": {
+    "limitViolations": [],
+    "actionsTaken": []
+   },
+   "networkResult": {
+    "branchResults": [],
+    "busResults": [],
+    "threeWindingsTransformerResults": []
+   },
+   "connectivityResult": {
+    "createdSynchronousComponentCount": 1,
+    "createdConnectedComponentCount": 0,
+    "disconnectedLoadActivePower": 0.0,
+    "disconnectedGenerationActivePower": 605.5610307168248,
+    "disconnectedElements": [
+     "GEN",
+     "GEN2",
+     "NGEN_NHV1"
+    ]
+   },
+   "distributedActivePower": 0.0
+  }
+ ],
+ "operatorStrategyResults": []
+}
