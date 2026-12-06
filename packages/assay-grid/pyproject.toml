@@ -5,6 +5,8 @@ description = "Grid study checks for Assay: study definition, answer formats, re
 requires-python = ">=3.12"
 dependencies = [
     "assay-core",
+    "pypowsybl>=1.17",  # reference studies (MPL-2.0)
+    "scipy>=1.13",  # writes MATPOWER .mat files for pypowsybl
 ]
 
 [tool.uv.sources]
