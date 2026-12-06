@@ -70,6 +70,9 @@ class Rules(_Strict):
     contingencies: Literal["all_branches"] = "all_branches"
     overload_above_pct: float = Field(default=100.0, gt=0)
     worse_by_pct_points: float = Field(default=5.0, ge=0)
+    # who supplies the new load's MW: all generators in proportion to their maximum MW,
+    # or the slack bus alone. Tools differ here, so the study states it.
+    balance: Literal["proportional_to_pmax", "slack_bus"] = "proportional_to_pmax"
     rating: RatingRule | None = None
 
 
