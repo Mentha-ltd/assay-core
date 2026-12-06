@@ -6,6 +6,11 @@ depend on the tool that wrote it:
 
     BranchKey(59, 61, "1")  ==  BranchKey(61, 59, "1")      # same line, either direction
 
+A distribution line may carry only some phases. Then the phases are part of its identity:
+
+    BranchKey(a=671, b=684, circuit="1", phases="CA")  ->  phases "AC"
+    phases=None means "not phase-resolved" (transmission, positive sequence).
+
 Field names follow PowSyBl's limit-violation table where they overlap, so a reference
 result from PowSyBl and an answer from another tool line up directly.
 """
@@ -16,15 +21,21 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+PHASE_LETTERS = "ABCN"
+
 
 class BranchKey(BaseModel):
-    """A line or transformer, by its two bus numbers and circuit id. Order does not matter."""
+    """A line or transformer: two bus numbers, circuit id, and phases if phase-resolved.
+
+    Bus order and phase order do not matter.
+    """
 
     model_config = ConfigDict(frozen=True)
 
     a: int = Field(ge=0)
     b: int = Field(ge=0)
     circuit: str = "1"
+    phases: str | None = None
 
     @model_validator(mode="before")
     @classmethod
@@ -42,6 +53,23 @@ class BranchKey(BaseModel):
             raise ValueError("circuit id is empty")
         return text
 
+    @field_validator("phases", mode="before")
+    @classmethod
+    def _phases(cls, value: Any) -> str | None:
+        if value is None:
+            return None
+        letters = str(value).strip().upper().replace(".", "").replace(",", "")
+        if not letters:
+            raise ValueError(
+                "phases is empty: use None for a branch that is not phase-resolved"
+            )
+        bad = sorted(set(letters) - set(PHASE_LETTERS))
+        if bad:
+            raise ValueError(f"unknown phase letters {bad}: use A, B, C, N")
+        if len(set(letters)) != len(letters):
+            raise ValueError(f"phase listed twice in {value!r}")
+        return "".join(p for p in PHASE_LETTERS if p in letters)
+
     @model_validator(mode="after")
     def _not_a_loop(self) -> BranchKey:
         if self.a == self.b:
@@ -49,7 +77,8 @@ class BranchKey(BaseModel):
         return self
 
     def __str__(self) -> str:
-        return f"{self.a}-{self.b}({self.circuit})"
+        text = f"{self.a}-{self.b}({self.circuit})"
+        return text if self.phases is None else f"{text}[{self.phases}]"
 
 
 class Outage(BaseModel):
