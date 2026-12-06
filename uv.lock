@@ -21,6 +21,7 @@ members = [
     "assay",
     "assay-core",
     "assay-example-battery",
+    "assay-grid",
     "assay-sign",
     "assay-store-postgres",
 ]
@@ -60,6 +61,7 @@ dependencies = [
 dev = [
     { name = "assay" },
     { name = "assay-example-battery" },
+    { name = "assay-grid" },
     { name = "assay-sign" },
     { name = "assay-store-postgres" },
     { name = "pytest" },
@@ -78,6 +80,7 @@ requires-dist = [
 dev = [
     { name = "assay", editable = "packages/assay" },
     { name = "assay-example-battery", editable = "examples/battery" },
+    { name = "assay-grid", editable = "packages/assay-grid" },
     { name = "assay-sign", editable = "packages/assay-sign" },
     { name = "assay-store-postgres", editable = "packages/assay-store-postgres" },
     { name = "pytest", specifier = ">=9.2.0" },
@@ -100,6 +103,17 @@ requires-dist = [
     { name = "highspy", specifier = ">=1.15" },
     { name = "linopy", specifier = ">=0.9" },
 ]
+
+[[package]]
+name = "assay-grid"
+version = "0.1.0"
+source = { editable = "packages/assay-grid" }
+dependencies = [
+    { name = "assay-core" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "assay-core", editable = "." }]
 
 [[package]]
 name = "assay-sign"

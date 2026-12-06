@@ -26,6 +26,7 @@ dev = [
     "assay",
     "assay-store-postgres",
     "assay-sign",
+    "assay-grid",
 ]
 
 [tool.uv.sources]
@@ -33,6 +34,7 @@ assay-example-battery = { workspace = true }
 assay = { workspace = true }
 assay-store-postgres = { workspace = true }
 assay-sign = { workspace = true }
+assay-grid = { workspace = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "examples", "packages"]
