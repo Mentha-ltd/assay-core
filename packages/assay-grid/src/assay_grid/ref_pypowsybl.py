@@ -11,7 +11,8 @@ What one run does:
      rating is used as an MW limit (loading % = |P| / rating x 100, power factor 1.0).
   4. Run every single-branch outage before the change, then after adding the new load.
   5. Keep a constraint if, after the change, loading > overload_above_pct AND it is new
-     (not over the limit before) or worse by more than worse_by_pct_points.
+     (not over the limit before) or worse by more than worse_by_pct_points
+     (reference_common.attribute, shared with every reference).
   6. Outages the tool could not solve, before or after, are listed as unknown.
 
 pypowsybl's own DC limit check ignores MVA ratings (it reported no overloads on a case that
@@ -28,9 +29,10 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any
 
-from assay_grid.answer import BranchKey, Constraint, Outage, StudyAnswer, SystemInfo
+from assay_grid.answer import BranchKey, Outage, StudyAnswer, SystemInfo
 from assay_grid.capabilities import ReferenceInfo
-from assay_grid.matpower import case_hash, load_matpower
+from assay_grid.matpower import case_hash, load_matpower, read_matpower_m
+from assay_grid.reference_common import attribute, check_conversion, reference_bus
 from assay_grid.study import Study
 from assay_grid.study_types import get_study_type
 
@@ -113,16 +115,30 @@ class PypowsyblDC:
             seconds_per_run=self._seconds,
         )
 
-    def _parameters(self, study: Study) -> Any:
+    def _parameters(self, study: Study, slack_bus_id: str) -> Any:
+        """Every setting that changes the answer is written out, none left to defaults.
+        See reference_common.py for what each balance rule means.
+
+        The slack is the case's reference bus, named explicitly. Left to defaults,
+        pypowsybl reads a slack mark the importer may or may not set, and otherwise picks
+        the "most meshed" bus."""
+        provider = {
+            "generatorsWithZeroMwTargetAreNotStarted": "true",
+            "useActiveLimits": "false",  # limits are reported, not enforced
+        }
+        if slack_bus_id:
+            provider |= {"slackBusSelectionMode": "NAME", "slackBusesIds": slack_bus_id}
         return self._pp.loadflow.Parameters(
             dc=True,
             distributed_slack=study.rules.balance == "proportional_to_pmax",
             balance_type=self._pp.loadflow.BalanceType.PROPORTIONAL_TO_GENERATION_P_MAX,
             dc_power_factor=1.0,
+            read_slack_bus=not slack_bus_id,
+            provider_parameters=provider,
         )
 
     def _n1(
-        self, network: Any, branch_ids: list[str], study: Study
+        self, network: Any, branch_ids: list[str], study: Study, slack_bus_id: str
     ) -> tuple[dict[tuple[str, str], float], set[str]]:
         """(outage id, branch id) -> |P| in MW, and the outages that did not solve."""
         sa = self._pp.security.create_analysis()
@@ -131,7 +147,7 @@ class PypowsyblDC:
         result = sa.run_dc(
             network,
             parameters=self._pp.security.Parameters(
-                load_flow_parameters=self._parameters(study)
+                load_flow_parameters=self._parameters(study, slack_bus_id)
             ),
         )
         failed = {
@@ -158,47 +174,41 @@ class PypowsyblDC:
             raise OutOfScopeError(study.study_type, missing)
         started = time.perf_counter()
         network = load_matpower(case_path)
+        mpc = read_matpower_m(case_path) if case_path.suffix == ".m" else None
         keys = branch_keys(network)
         branch_ids = sorted(keys)
         rating = ratings_mva(network, branch_ids)
-
-        before, failed_before = self._n1(network, branch_ids, study)
-
         buses = network.get_bus_breaker_view_buses()
-        match = [bid for bid in buses.index if bus_number(str(bid)) == study.change.bus]
-        if not match:
-            raise ValueError(f"bus {study.change.bus} is not in case {case_path.name}")
+
+        def bus_row(number: int) -> Any:
+            match = [b for b in buses.index if bus_number(str(b)) == number]
+            if not match:
+                raise ValueError(f"bus {number} is not in case {case_path.name}")
+            return buses.loc[match[0]], match[0]
+
+        slack_bus_id = ""
+        if mpc is not None:
+            check_conversion(
+                mpc,
+                tool="pypowsybl",
+                branches=len(branch_ids),
+                load_mw=float(network.get_loads()["p0"].sum()),
+            )
+            slack_bus_id = str(bus_row(reference_bus(mpc))[0]["bus_id"])
+        new_load, new_load_bus = bus_row(study.change.bus)
+
+        before, failed_before = self._n1(network, branch_ids, study, slack_bus_id)
         network.create_loads(
             id=NEW_LOAD_ID,
-            voltage_level_id=buses.loc[match[0], "voltage_level_id"],
-            bus_id=match[0],
+            voltage_level_id=new_load["voltage_level_id"],
+            bus_id=new_load_bus,
             p0=study.change.new_load_mw,
             q0=0.0,
         )
-        after, failed_after = self._n1(network, branch_ids, study)
-
-        limit = study.rules.overload_above_pct
-        worse = study.rules.worse_by_pct_points
-        constraints = []
-        for (outage_id, branch_id), p_after in sorted(after.items()):
-            if outage_id == branch_id or outage_id in failed_before | failed_after:
-                continue
-            load_after = p_after / rating[branch_id] * 100
-            load_before = (
-                before.get((outage_id, branch_id), 0.0) / rating[branch_id] * 100
-            )
-            if load_after > limit and (
-                load_before <= limit or load_after - load_before > worse
-            ):
-                constraints.append(
-                    Constraint(
-                        outage=Outage(branches=frozenset({keys[outage_id]})),
-                        monitored=keys[branch_id],
-                        loading_pct=round(load_after, 4),
-                        limit_type="active_power",
-                        outage_label=outage_id,
-                    )
-                )
+        after, failed_after = self._n1(network, branch_ids, study, slack_bus_id)
+        constraints = attribute(
+            before, after, rating, keys, study.rules, failed_before | failed_after
+        )
         self._seconds = max(time.perf_counter() - started, 1e-6)
         info = self.info
         return StudyAnswer(

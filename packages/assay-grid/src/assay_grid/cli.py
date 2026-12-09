@@ -7,6 +7,10 @@
         Run the reference, compare the answer with it, print the verdict, and seal the
         check in the ledger if --ledger is given.
 
+    assay-grid check study.toml --answer answer.csv --second-tool pypower
+        Tool agreement first: a second, independent reference runs the same study, and
+        constraints the two tools disagree on are reported as contested, not judged.
+
 The grid case is study.toml's `case`, as a path relative to study.toml, or --case.
 The answer is read as study.toml's [answer] table says; without one, as a CSV in the
 layout `reference --out` writes.
@@ -23,7 +27,7 @@ import sys
 from pathlib import Path
 
 from assay_grid.answer import StudyAnswer, SystemInfo
-from assay_grid.check import CheckResult, compare, verify
+from assay_grid.check import CheckResult, judge, run_references
 from assay_grid.loaders import (
     DEFAULT_COLUMNS,
     AnswerFileError,
@@ -42,6 +46,15 @@ EXIT = {
     "out_of_scope": 2,
 }
 INPUT_ERROR = 3
+
+
+def _pypower():  # imported only when asked for: pandapower is slow to import
+    from assay_grid.ref_pandapower import PandapowerDC
+
+    return PandapowerDC()
+
+
+SECOND_TOOLS = {"pypower": _pypower}
 SHOW = 10  # constraints listed on screen; the ledger keeps them all
 
 
@@ -95,6 +108,11 @@ def _print_result(result: CheckResult) -> None:
                 )
             if len(items) > SHOW:
                 print(f"    ... and {len(items) - SHOW} more (all are in the ledger)")
+    if result.contested or result.excused_outages:
+        print(
+            f"  tool agreement: {len(result.contested)} constraints contested and "
+            f"{result.excused_outages} outages solved by one tool only: not judged"
+        )
 
 
 def _reference(args: argparse.Namespace) -> int:
@@ -124,21 +142,26 @@ def _check(args: argparse.Namespace) -> int:
     answer = _answer(study, study_path, args.answer, system)
 
     tool = PypowsyblDC()
-    try:
-        reference: StudyAnswer | None = tool.run(study, case)
-    except Exception:  # noqa: BLE001 - verify() below gives the right verdict for it
-        reference = None
-    if reference is not None:
-        result = compare(study, reference, answer)
+    second_tool = SECOND_TOOLS[args.second_tool]() if args.second_tool else None
+    reference, second, early = run_references(study, case, tool, second_tool)
+    if early is not None:
+        result = early
     else:
-        result = verify(study, answer, case, tool)
+        assert reference is not None
+        result = judge(study, answer, reference, second)
     _print_result(result)
 
     if args.ledger:
         from assay_core.record.store import Ledger
 
         trial, items = to_trial(
-            study, answer, result, case, reference=reference, campaign_id=args.campaign
+            study,
+            answer,
+            result,
+            case,
+            reference=reference,
+            second_reference=second,
+            campaign_id=args.campaign,
         )
         ledger = Ledger(args.ledger)
         try:
@@ -174,6 +197,11 @@ def parser() -> argparse.ArgumentParser:
     c.add_argument("--system", default="unnamed", help="name of the system under test")
     c.add_argument("--model", help="model under test, if any")
     c.add_argument("--harness", help="harness under test, if any")
+    c.add_argument(
+        "--second-tool",
+        choices=sorted(SECOND_TOOLS),
+        help="run a second reference tool first and leave out what the tools disagree on",
+    )
     c.set_defaults(run=_check)
     return p
 
