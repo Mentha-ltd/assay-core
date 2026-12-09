@@ -2,7 +2,7 @@
 
 This file says how to work in this repo today: what is built, how to run it, what was
 decided, and what comes next. The documents "Assay — Technical Handover v2" and "Assay —
-Problem, Evidence and Pilots" say what Assay is, why, and the pilot experiments.
+Problem, Evidence and Pilots (Results 0 and 3)" say what Assay is, why, and the pilot experiments.
 Keep this file up to date: when a fact here changes, change it in the same pull request.
 
 Labels: [C] cited or measured by us, [D] derived, [H] judgement not yet checked.
@@ -149,7 +149,7 @@ reference bus taking all). All differences sit under the 9 outages that split th
 
 ## 6. Next: Result 0 (AI agents on a snapshot study)
 
-Specified in "Assay — Problem, Evidence and Pilots", sections 8 and 10.
+Specified in "Assay — Problem, Evidence and Pilots (Results 0 and 3)", sections 9 and 11.
 
 1. **Grid task for Harbor (0.3).** A container with the case, a `study.toml`, pypowsybl and a
    short instruction; the agent writes the answer CSV (layout of `assay-grid reference --out`);
@@ -206,6 +206,6 @@ model variants (load model first). Result 3 is then a `study.toml` in `examples/
 ## 9. Where things are
 
 - "Assay — Technical Handover v2": product, architecture, decisions, roles.
-- "Assay — Problem, Evidence and Pilots": the problem, evidence, Result 0 and Result 3.
+- "Assay — Problem, Evidence and Pilots (Results 0 and 3)": the problem, evidence, Result 0 and Result 3.
 - `docs/merge-plan.md`: how the gb-power-data code was merged.
 - Questions on product, customers or priorities: André. Technical choices: the CTO.
