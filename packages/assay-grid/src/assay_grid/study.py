@@ -70,8 +70,9 @@ class Rules(_Strict):
     contingencies: Literal["all_branches"] = "all_branches"
     overload_above_pct: float = Field(default=100.0, gt=0)
     worse_by_pct_points: float = Field(default=5.0, ge=0)
-    # who supplies the new load's MW: all generators in proportion to their maximum MW,
-    # or the slack bus alone. Tools differ here, so the study states it.
+    # who supplies the new load's MW: generators already running, in proportion to their
+    # maximum MW, or the case's reference bus alone. Tools differ here, so the study
+    # states it. Exact rules: reference_common.py.
     balance: Literal["proportional_to_pmax", "slack_bus"] = "proportional_to_pmax"
     rating: RatingRule | None = None
 
@@ -80,6 +81,9 @@ class Tolerances(_Strict):
     max_missed: int = Field(default=0, ge=0)
     max_extra: int = Field(default=0, ge=0)
     loading_pct_points: float = Field(default=1.0, ge=0)
+    # constraints two reference tools may disagree on before the case is "tool mismatch";
+    # None: no limit, contested constraints are only left out of the verdict
+    max_contested: int | None = Field(default=None, ge=0)
 
 
 class Columns(_Strict):

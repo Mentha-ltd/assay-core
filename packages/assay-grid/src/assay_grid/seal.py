@@ -5,15 +5,17 @@
 
 What is sealed:
   hashes      study (study.toml as parsed), data (the case file), answer, reference answer,
-              check (the full CheckResult). Anyone holding the same files can recompute them.
+              check (the full CheckResult), and second_reference when tool agreement ran.
+              Anyone holding the same files can recompute them.
   versions    the system under test (model, harness), the case, assay-grid and the reference
               tool with their versions.
   condition   the change studied (case, study type, new load MW, bus).
   verdict     passed = True only for "pass". For the three verdicts that say nothing about the
               system under test (tool_mismatch, reference_failed, out_of_scope), cause is the
               verdict: counts_toward_rate() leaves them out of failure rates.
-  items       one row per compared constraint: missed, extra, borderline, or matched with its
-              loading margin (tolerance - error, in percentage points).
+  items       one row per compared constraint: missed, extra, borderline, contested (two
+              reference tools disagree: not judged), or matched with its loading margin
+              (tolerance - error, in percentage points).
 
 The trial id is made from the hashes, so sealing the same check twice is refused (DuckDB)
 or ignored (Postgres), never counted twice.
@@ -61,6 +63,7 @@ def check_hash(result: CheckResult) -> str:
     out: it changes on every run, and the same check must give the same hash."""
     data = result.model_dump(mode="json")
     data.get("reference", {}).pop("seconds_per_run", None)
+    data.get("second_reference", {}).pop("seconds_per_run", None)
     return sha256_of(data)
 
 
@@ -93,6 +96,10 @@ def _items(
         TrialItem(item_id=f"borderline_extra:{_label(c)}", passed=True)
         for c in result.borderline_extra
     ]
+    items += [
+        TrialItem(item_id=f"contested:{_label(c)}", passed=True)
+        for c in result.contested
+    ]
     if reference is not None:
         ans = answer.by_key()
         for key, ref_c in reference.by_key().items():
@@ -115,6 +122,7 @@ def to_trial(
     case_path: Path,
     *,
     reference: StudyAnswer | None = None,
+    second_reference: StudyAnswer | None = None,
     campaign_id: str,
     purpose: Literal["search", "confirm", "estimate"] = "estimate",
     tokens: int | None = None,
@@ -130,9 +138,14 @@ def to_trial(
     }
     if reference is not None:
         hashes["reference"] = answer_hash(reference)
+    if second_reference is not None:
+        hashes["second_reference"] = answer_hash(second_reference)
 
     ref = result.reference
     tool = f"{ref.get('tool', 'none')} {ref.get('tool_version', '')}".strip()
+    if result.second_reference:
+        second = result.second_reference
+        tool += f"; {second.get('tool', '')} {second.get('tool_version', '')}".rstrip()
     cause = None
     if result.verdict in NO_VERDICT:
         cause = result.verdict

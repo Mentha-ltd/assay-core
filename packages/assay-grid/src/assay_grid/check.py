@@ -2,6 +2,7 @@
 
     compare(study, reference, answer)   -> CheckResult   (pure: two answers in, verdict out)
     verify(study, answer, case, tool)   -> CheckResult   (runs the reference first)
+    verify(..., second_tool=other)      -> CheckResult   (two tools: tool agreement first)
 
 Matching is by (outage, monitored line), physical identity only. Then:
 
@@ -12,6 +13,13 @@ Matching is by (outage, monitored line), physical identity only. Then:
 Near the limit two correct tools can disagree by a fraction of a percent. A missed or extra
 constraint whose loading is within loading_pct_points of the limit is "borderline": it is
 reported, but not counted as missed or extra.
+
+Tool agreement. With a second reference tool, every constraint the two tools disagree on is
+"contested": one tool has it and the other does not, or their loadings differ by more than
+loading_pct_points, or it sits under an outage only one tool could solve. Contested
+constraints are left out of the verdict and reported, so the system under test is judged
+only on what both tools confirm. If more are contested than tolerances.max_contested, the
+whole case is "tool_mismatch".
 
 Five verdicts:
   pass             within all tolerances
@@ -30,7 +38,7 @@ from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from assay_grid.answer import Constraint, Outage, StudyAnswer
+from assay_grid.answer import BranchKey, Constraint, Outage, StudyAnswer
 from assay_grid.capabilities import ReferenceInfo
 from assay_grid.study import Study
 
@@ -50,7 +58,12 @@ class CheckResult(BaseModel):
     max_loading_error_pp: float = 0.0
     unsolved_by_answer: int = 0  # outages the system under test left unknown
     unsolved_by_reference: int = 0
+    contested: list[Constraint] = Field(
+        default_factory=list
+    )  # tools disagree: not judged
+    excused_outages: int = 0  # outages only one reference tool could solve
     reference: dict[str, Any] = Field(default_factory=dict)  # what ran, for the record
+    second_reference: dict[str, Any] = Field(default_factory=dict)
 
     def summary(self) -> str:
         return (
@@ -58,6 +71,7 @@ class CheckResult(BaseModel):
             f"missed {len(self.missed)} (+{len(self.borderline_missed)} borderline), "
             f"extra {len(self.extra)} (+{len(self.borderline_extra)} borderline), "
             f"max loading error {self.max_loading_error_pp:.2f} pp"
+            + (f", contested {len(self.contested)}" if self.contested else "")
         )
 
 
@@ -66,8 +80,18 @@ def _borderline(c: Constraint, study: Study) -> bool:
     return c.loading_pct <= limit + study.tolerances.loading_pct_points
 
 
-def compare(study: Study, reference: StudyAnswer, answer: StudyAnswer) -> CheckResult:
-    """Compare an answer with a reference answer for the same study."""
+def compare(
+    study: Study,
+    reference: StudyAnswer,
+    answer: StudyAnswer,
+    *,
+    contested: frozenset[Key] = frozenset(),
+    excused_outages: frozenset[Outage] = frozenset(),
+) -> CheckResult:
+    """Compare an answer with a reference answer for the same study.
+
+    contested and excused_outages come from tool agreement (disagreements()): those
+    constraints and outages are left out of the verdict."""
     for name, a in (("reference", reference), ("answer", answer)):
         if a.study_id != study.study_id:
             raise ValueError(
@@ -76,16 +100,35 @@ def compare(study: Study, reference: StudyAnswer, answer: StudyAnswer) -> CheckR
     tol = study.tolerances
     info = dict(reference.extensions.get("reference", {}))
 
-    if reference.unknown_outages:
+    ref_unsolved = reference.unknown_outages - excused_outages
+    if ref_unsolved:
         return CheckResult(
             study_id=study.study_id,
             verdict="reference_failed",
-            reasons=[
-                f"reference could not solve {len(reference.unknown_outages)} outages"
-            ],
-            unsolved_by_reference=len(reference.unknown_outages),
+            reasons=[f"reference could not solve {len(ref_unsolved)} outages"],
+            unsolved_by_reference=len(ref_unsolved),
             reference=info,
         )
+
+    def judged(c: Constraint) -> bool:
+        return c.key not in contested and c.outage not in excused_outages
+
+    shown = {c.key: c for c in (*reference.constraints, *answer.constraints)}
+    contested_list = sorted(
+        (shown[k] for k in contested if k in shown), key=lambda c: str(c.key)
+    )
+    reference = reference.model_copy(
+        update={
+            "constraints": [c for c in reference.constraints if judged(c)],
+            "unknown_outages": frozenset(),
+        }
+    )
+    answer = answer.model_copy(
+        update={
+            "constraints": [c for c in answer.constraints if judged(c)],
+            "unknown_outages": answer.unknown_outages - excused_outages,
+        }
+    )
 
     ref = reference.by_key()
     ans = answer.by_key()
@@ -135,8 +178,36 @@ def compare(study: Study, reference: StudyAnswer, answer: StudyAnswer) -> CheckR
         loading_out_of_tolerance=out_of_tol,
         max_loading_error_pp=round(max(errors, default=0.0), 4),
         unsolved_by_answer=len(unsolved),
+        contested=contested_list,
+        excused_outages=len(excused_outages),
         reference=info,
     )
+
+
+Key = tuple[Outage, BranchKey]
+
+
+def disagreements(
+    study: Study, first: StudyAnswer, second: StudyAnswer
+) -> tuple[frozenset[Key], frozenset[Outage]]:
+    """Where two reference tools disagree: (contested constraints, excused outages).
+
+    Excused outages are those only one tool could solve. Constraints near the limit
+    (borderline) are not contested: the check already allows for them."""
+    excused = first.unknown_outages ^ second.unknown_outages
+    a, b = first.by_key(), second.by_key()
+    tol = study.tolerances.loading_pct_points
+    contested = set()
+    for key in a.keys() | b.keys():
+        c = a.get(key) or b[key]
+        if c.outage in excused:
+            continue  # the whole outage is excused
+        if key in a and key in b:
+            if abs(a[key].loading_pct - b[key].loading_pct) > tol:
+                contested.add(key)
+        elif not _borderline(c, study):
+            contested.add(key)
+    return frozenset(contested), frozenset(excused)
 
 
 class ReferenceTool(Protocol):
@@ -149,8 +220,80 @@ class ReferenceTool(Protocol):
 
 
 def tools_agree(study: Study, first: StudyAnswer, second: StudyAnswer) -> bool:
-    """Two reference tools agree if each passes as the other's answer."""
-    return compare(study, first, second).verdict == "pass"
+    """True if two reference tools agree on every constraint and every outage."""
+    contested, excused = disagreements(study, first, second)
+    return not contested and not excused
+
+
+def run_references(
+    study: Study,
+    case_path: Path,
+    tool: ReferenceTool,
+    second_tool: ReferenceTool | None = None,
+) -> tuple[StudyAnswer | None, StudyAnswer | None, CheckResult | None]:
+    """Run the reference tool(s). Returns (first, second, early result): the early result
+    is set, and the answers are None, if a tool cannot run the study or crashes."""
+    from assay_grid.ref_pypowsybl import OutOfScopeError
+
+    answers = []
+    for t in (tool, second_tool):
+        if t is None:
+            answers.append(None)
+            continue
+        try:
+            answers.append(t.run(study, case_path))
+        except OutOfScopeError as exc:
+            verdict, reason = "out_of_scope", str(exc)
+        except Exception as exc:  # noqa: BLE001 - any crash of a reference is its failure
+            verdict, reason = "reference_failed", f"{type(exc).__name__}: {exc}"
+        else:
+            continue
+        return (
+            None,
+            None,
+            CheckResult(
+                study_id=study.study_id,
+                verdict=verdict,
+                reasons=[f"{t.info.name}: {reason}"],
+                reference=tool.info.model_dump(mode="json"),
+            ),
+        )
+    return answers[0], answers[1], None
+
+
+def judge(
+    study: Study,
+    answer: StudyAnswer,
+    first: StudyAnswer,
+    second: StudyAnswer | None = None,
+) -> CheckResult:
+    """Compare the answer with the reference; with a second reference, tool agreement
+    first."""
+    if second is None:
+        return compare(study, first, answer)
+    contested, excused = disagreements(study, first, second)
+    both_failed = first.unknown_outages & second.unknown_outages
+    limit = study.tolerances.max_contested
+    second_info = dict(second.extensions.get("reference", {}))
+    if limit is not None and len(contested) > limit:
+        return CheckResult(
+            study_id=study.study_id,
+            verdict="tool_mismatch",
+            reasons=[f"tools disagree on {len(contested)} constraints > {limit}"],
+            contested=sorted(
+                ((first.by_key() | second.by_key())[k] for k in contested),
+                key=lambda c: str(c.key),
+            ),
+            reference=dict(first.extensions.get("reference", {})),
+            second_reference=second_info,
+        )
+    reference = first.model_copy(
+        update={"unknown_outages": first.unknown_outages | both_failed}
+    )
+    result = compare(
+        study, reference, answer, contested=contested, excused_outages=excused
+    )
+    return result.model_copy(update={"second_reference": second_info})
 
 
 def verify(
@@ -160,35 +303,16 @@ def verify(
     tool: ReferenceTool,
     second_tool: ReferenceTool | None = None,
 ) -> CheckResult:
-    """Run the reference (and, if given, a second tool), then compare."""
-    from assay_grid.ref_pypowsybl import OutOfScopeError
-
-    try:
-        reference = tool.run(study, case_path)
-    except OutOfScopeError as exc:
-        return CheckResult(
-            study_id=study.study_id,
-            verdict="out_of_scope",
-            reasons=[str(exc)],
-            reference=tool.info.model_dump(mode="json"),
-        )
-    except Exception as exc:  # noqa: BLE001 - any crash of the reference is its failure
-        return CheckResult(
-            study_id=study.study_id,
-            verdict="reference_failed",
-            reasons=[f"{type(exc).__name__}: {exc}"],
-            reference=tool.info.model_dump(mode="json"),
-        )
-    if second_tool is not None:
-        second = second_tool.run(study, case_path)
-        if not tools_agree(study, reference, second):
-            return CheckResult(
-                study_id=study.study_id,
-                verdict="tool_mismatch",
-                reasons=[f"{tool.info.name} and {second_tool.info.name} disagree"],
-                reference=dict(reference.extensions.get("reference", {})),
-            )
-    return compare(study, reference, answer)
+    """Run the reference (and, if given, a second tool), then judge."""
+    first, second, early = run_references(study, case_path, tool, second_tool)
+    if early is not None:
+        return early
+    assert first is not None
+    result = judge(study, answer, first, second)
+    if second_tool is not None and not result.second_reference:
+        info = second_tool.info.model_dump(mode="json")
+        result = result.model_copy(update={"second_reference": info})
+    return result
 
 
 __all__ = [
@@ -196,6 +320,9 @@ __all__ = [
     "ReferenceTool",
     "Verdict",
     "compare",
+    "disagreements",
+    "judge",
+    "run_references",
     "tools_agree",
     "verify",
 ]

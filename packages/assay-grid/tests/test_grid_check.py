@@ -168,11 +168,61 @@ def test_reference_crash_is_reference_failed():
     assert "solver died" in result.reasons[0]
 
 
-def test_tools_disagree_gives_tool_mismatch_not_fail():
-    second = FakeTool(_answer(A), name="other")
+def test_tools_disagree_constraint_is_contested_not_blamed():
+    second = FakeTool(_answer(A), name="other")  # the second tool does not see B
     result = verify(STUDY, _answer(A), Path("x"), FakeTool(REF), second_tool=second)
-    assert result.verdict == "tool_mismatch"
+    assert result.verdict == "pass"  # the answer is judged only on A
+    assert result.contested == [B]
+    assert result.second_reference["name"] == "other"
     assert tools_agree(STUDY, REF, REF)
+    assert not tools_agree(STUDY, REF, _answer(A))
+
+
+def test_too_many_contested_gives_tool_mismatch_not_fail():
+    strict = STUDY.model_copy(
+        update={"tolerances": STUDY.tolerances.model_copy(update={"max_contested": 0})}
+    )
+    second = FakeTool(_answer(A), name="other")
+    result = verify(strict, _answer(A), Path("x"), FakeTool(REF), second_tool=second)
+    assert result.verdict == "tool_mismatch"
+    assert result.contested == [B]
+
+
+def test_ai_error_on_an_agreed_line_still_fails_with_two_tools():
+    second = FakeTool(_answer(A), name="other")  # tools disagree on B only
+    result = verify(STUDY, _answer(B), Path("x"), FakeTool(REF), second_tool=second)
+    assert result.verdict == "fail"  # A is agreed by both tools and was missed
+    assert result.missed == [A]
+
+
+def test_tools_differ_in_loading_beyond_tolerance_is_contested():
+    second = FakeTool(_answer(A, _c((5, 6), (7, 8), 113.0)), name="other")
+    result = verify(STUDY, _answer(A), Path("x"), FakeTool(REF), second_tool=second)
+    assert result.contested == [B]
+
+
+def test_outage_only_one_tool_solved_is_excused():
+    second = FakeTool(_answer(A, unknown=[(5, 6)]), name="other")
+    result = verify(
+        STUDY, _answer(A, unknown=[(5, 6)]), Path("x"), FakeTool(REF), second
+    )
+    assert result.verdict == "pass"
+    assert result.excused_outages == 1
+
+
+def test_outage_neither_tool_solved_is_reference_failed():
+    broken = _answer(A, unknown=[(5, 6)])
+    result = verify(
+        STUDY, _answer(A), Path("x"), FakeTool(broken), FakeTool(broken, name="b")
+    )
+    assert result.verdict == "reference_failed"
+
+
+def test_second_tool_crash_is_reference_failed_not_an_error():
+    crash = FakeTool(RuntimeError("licence server down"), name="other")
+    result = verify(STUDY, _answer(A, B), Path("x"), FakeTool(REF), second_tool=crash)
+    assert result.verdict == "reference_failed"
+    assert "other" in result.reasons[0] and "licence" in result.reasons[0]
 
 
 # --- end to end on PGLib IEEE 118 -------------------------------------------------------
