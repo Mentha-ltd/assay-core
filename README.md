@@ -1,37 +1,78 @@
 # Assay (`assay-core`)
 
-Honest ranges for forecasts, checked against what really happened.
+Assay automates the verification of grid studies at scale. Builders automate the studies;
+Assay checks that their results are right.
 
-**Status: early. Built and tested. Not yet reviewed by a second person. Not yet tried on a
-real customer's data.**
+**Status: early.** The core, the sealed record, the agent runner and the snapshot grid check
+(DC N-1 thermal, two independent reference tools) are built and tested on public grids.
+Not yet tried on a customer's network.
 
-## The problem
+## What it does
 
-A forecast gives one number. Whoever acts on it needs to know how wrong it can be.
-Most ranges are too narrow on the hard cases, and nobody checks. Assay does four things:
+Assay checks the results of an AI agent, a surrogate model or a fixed workflow against the
+full study the rules require (for example an AC N-1 contingency study), on many cases,
+within a budget:
 
-1. **Checks** how often the real value lands inside the claimed range, on cases the range
-   did not learn from (no look-ahead), and reports it per condition.
-2. **Explains** the misses: which condition, input band or time period they concentrate in.
-3. **Gives** a range that holds up per condition: two-sided, or one side only
-   (a floor "at least X" or a ceiling "at most X").
-4. **Seals** each claim in a hash-chained record. Editing a claim after the result is
-   known is detected.
+1. **Compares** each answer with a reference study, check by check, within tolerances
+   written in `study.toml`. Missed overloads (safety errors) and extra ones (money errors)
+   are reported separately.
+2. **Separates** tool differences from AI errors (tool-agreement check).
+3. **Measures** how often the system fails, with confidence intervals, and where.
+4. **Seals** every trial in a hash-chained, append-only record with signed checkpoints,
+   so any verdict can be reproduced later.
 
-It also flags new cases that look unlike the past (the range is not promised there).
+Assay never replaces a required study, and never delivers study answers itself.
 
-Everything works on your own table: your column names, your units. Nothing in the code
-knows what the numbers mean.
+## Packages
 
-## Install
+| Package | What it is |
+|---|---|
+| `src/assay_core` | Domain-free core: sealed record, checker kit, statistics engines. Four dependencies only |
+| `packages/assay` | Harbor bridge: runs agents in containers, reads and classifies results |
+| `packages/assay-grid` | Grid studies: study.toml, answer loaders (PowSyBl JSON, CSV), reference tools (pypowsybl, PYPOWER), tool agreement, check, seal, the `assay-grid` command |
+| `packages/assay-store-postgres` | Postgres store: same calls as the DuckDB ledger, one chain per tenant |
+| `packages/assay-sign` | Ed25519 signed checkpoints and write-once publishing |
+| `examples/battery` | Battery test bench (frozen) |
+
+Design and plan: the technical handover document, and `docs/handover.md` for working
+details.
+
+## Try it
+
+Check two answers to an N-1 study on the public IEEE 118-bus grid (+200 MW of new load at
+bus 59): the reference answer passes; an answer missing the severe overloads fails, and
+Assay names each missed line.
 
 ```bash
-uv add git+https://github.com/Mentha-ltd/assay-core
+uv sync
+S=$PWD/packages/assay-grid/examples/pglib118/study.toml
+cd /tmp
+uv run --project ~/assay-core assay-grid reference $S --out reference.csv
+awk -F, 'NR == 1 || $8 < 120' reference.csv > sloppy.csv
+uv run --project ~/assay-core assay-grid check $S --answer reference.csv --ledger checks.duckdb
+uv run --project ~/assay-core assay-grid check $S --answer sloppy.csv --ledger checks.duckdb --second-tool pypower
 ```
 
-(The repository is private for now. You need access to it.)
+Exit codes: 0 pass, 1 fail, 2 no verdict (tool mismatch, reference failed, out of scope),
+3 bad input.
 
-## Use it
+## Develop
+
+```bash
+uv sync
+uv run pytest -q
+uv run ruff check . && uv run ruff format --check .
+```
+
+Postgres tests run when `ASSAY_PG_DSN` is set; see `docs/handover.md`, which also lists
+what is built, the decisions taken and what comes next.
+
+## Statistics engines in the core
+
+The core also holds the engines that give honest ranges and failure rates. They work on any
+table: your column names, your units.
+
+### Use the engines
 
 ```python
 import assay_core
@@ -67,7 +108,7 @@ seal.check().ok  # False if any sealed row was changed
 A complete example that runs on made-up data: `examples/quickstart.py`.
 Add `features=["temp", "load"]` to `assess` to judge each case in or out of scope.
 
-## What it needs
+### What the engines need
 
 - A table with one row per past case: forecast, actual, optionally a time column, a
   condition column and input columns. At least 19 past cases for a two-sided 90% range
@@ -77,14 +118,14 @@ Add `features=["temp", "load"]` to `assess` to judge each case in or out of scop
   (`missing="refuse"` raises an error instead).
 - The forecast must have been made before the actual value was known. Assay cannot check this.
 
-## Speed
+### Speed
 
 Measured on made-up data, 100,000 rows, on the author's test machine (not on a customer's
 data or machine): `assess` 1.3 seconds, with the scope check 3.0 seconds, `explain` 3.6
 seconds. The fast versions are proven identical to the simple versions by tests that compare
 them on random tables.
 
-## Known limits (read these)
+### Known limits of the engines (read these)
 
 - Ranges assume future errors look like past errors. If the world changes, the hit rate
   falls. `assess` and `explain` show this as hit rate by time period, not as a promise.
@@ -98,9 +139,8 @@ them on random tables.
 - Only numeric errors and floors or ceilings. Yes/no and probability forecasts need
   different methods and are not here yet.
 - Hit rates are measured on rows treated as independent. Rows close in time are not.
-- No physics check and no money value yet. Those are planned.
 
-## Method (sources)
+### Method (sources)
 
 - Split conformal prediction with the finite-sample rank correction, one tail at a time:
   Angelopoulos and Bates, "A Gentle Introduction to Conformal Prediction" (arXiv 2107.07511).
@@ -110,11 +150,3 @@ them on random tables.
 - Intervals on hit rates: Wilson score interval (Brown, Cai and DasGupta, 2001), widened by
   the number of groups tested (Bonferroni).
 - Hash chain: each record's SHA-256 depends on the one before it.
-
-## Develop
-
-```bash
-uv sync
-uv run pytest -q
-uv run ruff check . && uv run ruff format --check .
-```
