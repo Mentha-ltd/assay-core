@@ -56,6 +56,14 @@ def answer_hash(answer: StudyAnswer) -> str:
     return sha256_of(data)
 
 
+def check_hash(result: CheckResult) -> str:
+    """Hash of the verdict and its details. The reference's measured run time is left
+    out: it changes on every run, and the same check must give the same hash."""
+    data = result.model_dump(mode="json")
+    data.get("reference", {}).pop("seconds_per_run", None)
+    return sha256_of(data)
+
+
 def counts_toward_rate(trial: Trial) -> bool:
     """False for checks that gave no verdict on the system under test."""
     return trial.cause not in NO_VERDICT
@@ -118,7 +126,7 @@ def to_trial(
         "study": sha256_of(study),
         "data": case_hash(case_path),
         "answer": answer_hash(answer),
-        "check": sha256_of(result),
+        "check": check_hash(result),
     }
     if reference is not None:
         hashes["reference"] = answer_hash(reference)

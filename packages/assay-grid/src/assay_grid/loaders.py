@@ -198,3 +198,52 @@ def from_csv(
         return StudyAnswer(study_id=study_id, system=system, constraints=out)
     except ValidationError as exc:
         raise AnswerFileError(f"{path}: {exc.errors()[0]['msg']}") from None
+
+
+# ---- writing an answer as CSV -----------------------------------------------------------
+
+DEFAULT_COLUMNS = Columns(
+    monitored_from_bus="Branch From",
+    monitored_to_bus="Branch To",
+    monitored_circuit="Branch Ckt",
+    outage_from_bus="Outage From",
+    outage_to_bus="Outage To",
+    outage_circuit="Outage Ckt",
+    loading="% Loading",
+    outage_label="Contingency",
+)
+
+
+def to_csv(answer: StudyAnswer, path: Path) -> None:
+    """Write an answer in the CSV layout of DEFAULT_COLUMNS: one row per constraint.
+
+    Used to hand the reference answer to an engineer, who can open it in Excel."""
+    c = DEFAULT_COLUMNS
+    header = [
+        c.outage_label, c.outage_from_bus, c.outage_to_bus, c.outage_circuit,
+        c.monitored_from_bus, c.monitored_to_bus, c.monitored_circuit, c.loading,
+    ]  # fmt: skip
+    rows = []
+    for con in sorted(
+        answer.constraints, key=lambda x: (str(x.outage), str(x.monitored))
+    ):
+        if len(con.outage.branches) != 1:
+            raise AnswerFileError("CSV holds single-branch outages only")
+        (out,) = con.outage.branches
+        m = con.monitored
+        rows.append(
+            [
+                con.outage_label or str(con.outage),
+                out.a,
+                out.b,
+                out.circuit,
+                m.a,
+                m.b,
+                m.circuit,
+                f"{con.loading_pct:.4f}",
+            ]
+        )
+    with path.open("w", encoding="utf-8", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(header)
+        writer.writerows(rows)
