@@ -124,3 +124,21 @@ def test_end_to_end_check_then_seal_on_pglib118(ledger):
     assert ledger.get_trial(trial.trial_id).cause == "missed"
     assert "pypowsybl" in trial.checker_version
     assert ledger.verify().ok
+
+
+def test_same_check_on_two_reference_runs_is_one_trial():
+    """The reference's run time changes every run; the trial id must not."""
+    pytest.importorskip("pypowsybl")
+    from assay_grid.ref_pypowsybl import PypowsyblDC
+
+    study = STUDY.model_copy(update={"study_id": "pglib118-200mw-bus59"})
+    tool = PypowsyblDC()
+    ids = set()
+    for _ in range(2):
+        reference = tool.run(study, CASE)
+        result = compare(study, reference, reference)
+        trial, _ = to_trial(
+            study, reference, result, CASE, reference=reference, campaign_id="c1"
+        )
+        ids.add(trial.trial_id)
+    assert len(ids) == 1

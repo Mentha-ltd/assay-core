@@ -9,6 +9,9 @@ dependencies = [
     "scipy>=1.13",  # writes MATPOWER .mat files for pypowsybl
 ]
 
+[project.scripts]
+assay-grid = "assay_grid.cli:main"
+
 [tool.uv.sources]
 assay-core = { workspace = true }
 

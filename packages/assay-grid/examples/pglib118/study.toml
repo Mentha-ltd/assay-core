@@ -1,0 +1,20 @@
+# Demo: 200 MW of new load (a data centre) at bus 59 of the PGLib IEEE 118-bus grid.
+# Which lines overload after any single line or transformer trips?
+
+study_id = "pglib118-200mw-bus59"
+case = "../../tests/data/pglib_opf_case118_ieee.m"
+study_type = "dc_n1_thermal"
+
+[change]
+new_load_mw = 200.0
+bus = 59
+
+[rules]
+overload_above_pct = 100.0   # a line counts as overloaded above 100% of its rating
+worse_by_pct_points = 5.0    # an existing overload counts only if 5 points worse
+balance = "proportional_to_pmax"
+
+[tolerances]
+max_missed = 0               # no missed overload allowed (safety)
+max_extra = 0                # no invented overload allowed (money)
+loading_pct_points = 1.0     # loadings may differ by up to 1 percentage point
